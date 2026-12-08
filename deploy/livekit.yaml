@@ -1,0 +1,18 @@
+port: 7900
+bind_addresses: ["127.0.0.1"]
+room:
+  auto_create: false
+rtc:
+  use_external_ip: true
+  advertise_internal_ip: true
+  skip_external_ip_validation: true
+  tcp_port: 7901
+  udp_port: 7902
+turn:
+  enabled: true
+  udp_port: 3478
+  bind_addresses: ["0.0.0.0"]
+  # On routers without NAT loopback, add only this SFU's reserved LAN IPv4 address.
+  # allow_restricted_peer_cidrs: ["192.168.1.100/32"]
+logging:
+  level: warn

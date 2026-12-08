@@ -1,0 +1,22 @@
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+{$HNNSHARE_PUBLIC_ORIGIN} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	@signal path /rtc /rtc/*
+	handle @signal {
+		reverse_proxy {$HNNSHARE_SIGNAL_UPSTREAM:127.0.0.1:7900}
+	}
+
+	handle {
+		reverse_proxy {$HNNSHARE_WEB_UPSTREAM:127.0.0.1:5180}
+	}
+}
