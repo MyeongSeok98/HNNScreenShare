@@ -9,7 +9,12 @@ const origin = process.env.HNNSHARE_PUBLIC_ORIGIN
 const code = process.env.HNNSHARE_CREATE_CODE
 assert.ok(origin && code, 'load the public deployment environment')
 const appDir = resolve(fileURLToPath(new URL('../', import.meta.url)))
-const executablePath = process.env.HNNSHARE_DESKTOP_EXE ??
+const packagedExe = process.env.HNNSHARE_DESKTOP_EXE
+const isMac = process.platform === 'darwin'
+assert.ok(!isMac || packagedExe, 'set HNNSHARE_DESKTOP_EXE to HNNShare.app/Contents/MacOS/HNNShare on Mac')
+const clientName = isMac ? 'Mac 앱' : 'Windows 앱'
+const roomName = `${clientName} 공유 검증`
+const executablePath = packagedExe ??
   fileURLToPath(new URL('../node_modules/electron/dist/electron.exe', import.meta.url))
 const selectedTitle = 'HNNShare Capture Probe ' + process.pid
 const otherTitle = 'HNNShare Outside Audio ' + process.pid
@@ -83,7 +88,7 @@ try {
 
   desktop = await _electron.launch({
     executablePath,
-    args: process.env.HNNSHARE_DESKTOP_EXE ? [] : [appDir],
+    args: packagedExe ? [] : [appDir],
     env: { ...process.env, HNNSHARE_DESKTOP_ORIGIN: origin, HNNSHARE_DESKTOP_DEBUG: '1' },
   })
   desktop.process().stderr?.on('data', data => {
@@ -93,9 +98,9 @@ try {
   host.setDefaultTimeout(15000)
   host.on('pageerror', error => console.error('Desktop page:', error.message))
   host.on('console', item => { if (item.type() === 'error') console.error('Desktop:', item.text().slice(0, 200)) })
-  await host.locator('#room-name').fill('Windows 앱 공유 검증')
+  await host.locator('#room-name').fill(roomName)
   assert.equal(await host.evaluate(() => !!window.hnnshareDesktopAudio), true, 'desktop audio preload loaded')
-  await host.locator('#name').fill('Windows 앱')
+  await host.locator('#name').fill(clientName)
   await host.locator('#create-code').fill(code)
   await host.locator('#join').click()
   await host.locator('#invite-link').waitFor()
@@ -116,7 +121,7 @@ try {
   await approved.click()
   await host.getByText('창 · 앱 소리만 공유 중', { exact: true }).waitFor()
 
-  await viewer.getByRole('button', { name: 'Windows 앱 시청하기', exact: true }).click()
+  await viewer.getByRole('button', { name: `${clientName} 시청하기`, exact: true }).click()
   await viewer.waitForFunction(() => document.querySelector('video.remote-video')?.currentTime > 0.2 &&
     document.querySelector('.remote-audio')?.srcObject?.getAudioTracks()?.length === 1)
   const playing = await measure(viewer)
@@ -127,7 +132,7 @@ try {
   assert.ok(muted.selected < -75 && muted.other < -75, JSON.stringify(muted))
   await host.locator('#stop').click()
   await viewer.locator('.remote-video').waitFor({ state: 'detached' })
-  console.log('PASS: Windows app → web viewer, selected and unrelated sounds:', { playing, muted })
+  console.log(`PASS: ${clientName} → web viewer, selected and unrelated sounds:`, { playing, muted })
 
   await viewer.evaluate(() => {
     navigator.mediaDevices.getDisplayMedia = async () => {
@@ -157,16 +162,16 @@ try {
   await host.waitForFunction(() => document.fullscreenElement?.tagName === 'VIDEO')
   await host.evaluate(() => document.exitFullscreen())
   await viewer.locator('#stop').click()
-  console.log('PASS: web sender → Windows app playback and fullscreen')
+  console.log(`PASS: web sender → ${clientName} playback and fullscreen`)
 
   const inviteOpening = desktop.waitForEvent('window')
   await desktop.evaluate(({ Menu }) => {
-    Menu.getApplicationMenu().items[0].submenu.items[0].click()
+    Menu.getApplicationMenu().items.find(item => item.label === '방').submenu.items[0].click()
   })
   const inviteDialog = await inviteOpening
   await inviteDialog.getByRole('textbox', { name: '초대 링크 또는 방 코드' }).fill(invite)
   await inviteDialog.getByRole('button', { name: '방 열기' }).click()
-  await host.getByRole('heading', { name: 'Windows 앱 공유 검증', exact: true }).waitFor()
+  await host.getByRole('heading', { name: roomName, exact: true }).waitFor()
   await host.locator('#name').fill('앱 재입장')
   await host.locator('#join').click()
   await host.locator('#share').waitFor()

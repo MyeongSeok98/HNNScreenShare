@@ -1,15 +1,22 @@
-const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, session } = require('electron')
-const { spawn } = require('node:child_process')
+const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, session, systemPreferences } = require('electron')
+const { execFile, spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const path = require('node:path')
-const { allowedPage, parseInvite, parseWindowSource } = require('./capture-policy.cjs')
+const { promisify } = require('node:util')
+const { allowedPage, parseInvite, parseWindowSource, nativeWindowAudio } = require('./capture-policy.cjs')
 
 const origin = process.env.HNNSHARE_DESKTOP_ORIGIN || 'https://hnnshare.duckdns.org'
 const publicUrl = URL.parse(origin)
 if (publicUrl?.protocol !== 'https:' || publicUrl.origin !== origin) {
   throw Error('HNNSHARE_DESKTOP_ORIGIN must be an HTTPS origin')
 }
-const audioExe = path.join(__dirname, 'audio', 'dist', 'HNNShare.Audio.exe')
+const isMac = process.platform === 'darwin'
+const icon = app.isPackaged ? path.join(__dirname, 'hnnshare-icon.png')
+  : path.join(__dirname, '..', 'src', 'assets', 'hnnshare-icon.png')
+const audioExe = isMac && app.isPackaged
+  ? path.join(process.resourcesPath, 'HNNShare.Audio')
+  : path.join(__dirname, 'audio', 'dist', isMac ? 'HNNShare.Audio' : 'HNNShare.Audio.exe')
+const runHelper = promisify(execFile)
 const appPermissions = new Set(['display-capture', 'clipboard-sanitized-write', 'fullscreen'])
 let mainWindow, promptWindow, pending, recording
 let selecting = false
@@ -36,7 +43,7 @@ function startAudio(event) {
   if (!fromApp(event) || !selected || selected.frame !== event.senderFrame || Date.now() > selected.expires) return null
   pending = undefined
   stopCapture()
-  const child = spawn(audioExe, [selected.handle, String(process.pid)], {
+  const child = spawn(audioExe, selected.audio.args, {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   })
   recording = { id: selected.id, child }
@@ -57,12 +64,13 @@ function startAudio(event) {
     }
 
     child.stderr.on('data', chunk => {
+      if (isMac) trace('Mac audio helper', chunk.toString('utf8').trim())
       if (ready || recording?.id !== selected.id) return
       status = (status + chunk.toString('utf8')).slice(-1024)
       if (!status.split(/\r?\n/).includes('READY')) return
       ready = true
       clearTimeout(timeout)
-      resolve({ id: selected.id })
+      resolve({ id: selected.id, sampleRate: selected.audio.sampleRate })
     })
     child.stdout.on('data', chunk => {
       if (!ready || recording?.id !== selected.id) return
@@ -85,7 +93,7 @@ function startAudio(event) {
 function prompt(mode, sources = []) {
   if (promptWindow || !mainWindow || mainWindow.isDestroyed()) return Promise.resolve(null)
   const modal = new BrowserWindow({
-    parent: mainWindow, modal: true, show: false, resizable: false, autoHideMenuBar: true,
+    parent: mainWindow, modal: true, show: false, resizable: false, autoHideMenuBar: true, icon,
     width: mode === 'capture' ? 580 : 470, height: mode === 'capture' ? 490 : 245,
     title: mode === 'capture' ? '공유할 앱 선택' : '초대 링크로 입장',
     webPreferences: { preload: path.join(__dirname, 'prompt-preload.cjs'), sandbox: true },
@@ -132,22 +140,42 @@ async function selectWindow(request, callback) {
     return
   }
   selecting = true
+  const isCurrentFrame = () => !frame.detached && frame === mainWindow?.webContents.mainFrame &&
+    allowedPage(frame.url, origin)
   try {
-    const ownHandles = new Set(BrowserWindow.getAllWindows().map(window =>
-      window.getNativeWindowHandle().readBigInt64LE(0).toString()))
+    if (isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
+      const allowed = await runHelper(audioExe, ['--request-permission'], { timeout: 60000 })
+        .then(() => true, error => {
+          trace('macOS screen recording permission', { code: error.code })
+          return false
+        })
+      if (!isCurrentFrame() || !allowed) {
+        if (!frame.detached) callback(null)
+        if (isCurrentFrame()) void dialog.showMessageBox(mainWindow, {
+          type: 'info', title: '화면 기록 권한 필요',
+          message: '시스템 설정의 개인정보 보호 및 보안에서 HNNShare의 화면 기록 권한을 허용해 주세요.',
+          detail: '권한을 변경한 뒤 HNNShare를 종료하고 다시 열어 주세요.',
+        }).catch(() => {})
+        return
+      }
+    }
+    const ownHandles = process.platform === 'win32'
+      ? new Set(BrowserWindow.getAllWindows().map(window => window.getNativeWindowHandle().readBigInt64LE(0).toString()))
+      : new Set()
     const sources = (await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } }))
       .filter(source => {
         const handle = parseWindowSource(source.id)
-        return handle && !ownHandles.has(handle) && source.name.trim()
+        return handle && !ownHandles.has(handle) && source.name.trim() &&
+          nativeWindowAudio(source.id, process.platform, process.pid)
       })
-    const choice = await prompt('capture', sources)
-    if (!choice || frame.detached || frame !== mainWindow?.webContents.mainFrame ||
-        !allowedPage(frame.url, origin)) {
+    const choice = isCurrentFrame() ? await prompt('capture', sources) : null
+    if (!choice || !isCurrentFrame()) {
       if (!frame.detached) callback(null)
       return
     }
     stopCapture()
-    pending = { id: randomUUID(), handle: parseWindowSource(choice.id), frame, expires: Date.now() + 10000 }
+    pending = { id: randomUUID(), audio: nativeWindowAudio(choice.id, process.platform, process.pid),
+      frame, expires: Date.now() + 10000 }
     callback({ video: choice })
   } catch {
     stopCapture()
@@ -157,12 +185,33 @@ async function selectWindow(request, callback) {
   }
 }
 
-function openInvite(url) {
-  const invite = parseInvite(url, origin)
-  if (invite && mainWindow && !mainWindow.isDestroyed()) void mainWindow.loadURL(invite).catch(() => {})
+function createMainWindow(appSession, url = origin) {
+  mainWindow = new BrowserWindow({
+    title: 'HNNShare', icon, width: 1360, height: 900, minWidth: 420, minHeight: 500,
+    backgroundColor: '#101115',
+    webPreferences: {
+      session: appSession, preload: path.join(__dirname, 'preload.cjs'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+    },
+  })
+  const web = mainWindow.webContents
+  web.setWindowOpenHandler(() => ({ action: 'deny' }))
+  for (const eventName of ['will-navigate', 'will-redirect']) {
+    web.on(eventName, (event, url) => { if (!allowedPage(url, origin)) event.preventDefault() })
+  }
+  web.on('did-start-navigation', (_event, details, isInPlace, isMainFrame) => {
+    if (typeof details === 'string' ? isMainFrame && !isInPlace : details.isMainFrame && !details.isSameDocument) {
+      stopCapture()
+      promptWindow?.close()
+    }
+  })
+  web.on('render-process-gone', () => stopCapture())
+  mainWindow.once('closed', () => { stopCapture(); mainWindow = undefined })
+  void mainWindow.loadURL(url).catch(() => {})
 }
 
 app.whenReady().then(() => {
+  if (isMac && !app.isPackaged) app.dock.setIcon(icon)
   const appSession = session.fromPartition('persist:hnnshare')
   appSession.setPermissionCheckHandler((web, permission, requestOrigin, details) => {
     if (permission === 'display-capture') trace('permission check', { requestOrigin, main:details.isMainFrame })
@@ -184,42 +233,25 @@ app.whenReady().then(() => {
     if (fromApp(event) && typeof id === 'string') stopCapture(id)
   })
 
-  mainWindow = new BrowserWindow({
-    title: 'HNNShare', width: 1360, height: 900, minWidth: 420, minHeight: 500,
-    backgroundColor: '#101115',
-    webPreferences: {
-      session: appSession, preload: path.join(__dirname, 'preload.cjs'),
-      sandbox: true, contextIsolation: true, nodeIntegration: false,
-    },
-  })
-  const web = mainWindow.webContents
-  web.setWindowOpenHandler(() => ({ action: 'deny' }))
-  for (const eventName of ['will-navigate', 'will-redirect']) {
-    web.on(eventName, (event, url) => { if (!allowedPage(url, origin)) event.preventDefault() })
-  }
-  web.on('did-start-navigation', (_event, details, isInPlace, isMainFrame) => {
-    if (typeof details === 'string' ? isMainFrame && !isInPlace : details.isMainFrame && !details.isSameDocument) {
-      stopCapture()
-      promptWindow?.close()
-    }
-  })
-  web.on('render-process-gone', () => stopCapture())
-  mainWindow.once('closed', () => { stopCapture(); mainWindow = undefined })
+  const initial = process.argv.map(argument => parseInvite(argument, origin)).find(Boolean)
   Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(isMac ? [{ role: 'appMenu' }, { role: 'editMenu' }] : []),
     { label: '방', submenu: [
-      { label: '초대 링크로 입장…', accelerator: 'Ctrl+L', click: async () => {
+      { label: '초대 링크로 입장…', accelerator: 'CommandOrControl+L', click: async () => {
+        if (!mainWindow) createMainWindow(appSession)
         const invite = await prompt('invite')
         if (invite && mainWindow) void mainWindow.loadURL(invite).catch(() => {})
       } },
-      { label: '방 만들기 화면', click: () => { if (mainWindow) void mainWindow.loadURL(origin).catch(() => {}) } },
-      { type: 'separator' },
-      { label: '종료', role: 'quit' },
+      { label: '방 만들기 화면', click: () => {
+        if (mainWindow) void mainWindow.loadURL(origin).catch(() => {})
+        else createMainWindow(appSession)
+      } },
+      ...(isMac ? [] : [{ type: 'separator' }, { label: '종료', role: 'quit' }]),
     ] },
   ]))
-  const initial = process.argv.map(argument => parseInvite(argument, origin)).find(Boolean)
-  if (initial) openInvite(initial)
-  else void mainWindow.loadURL(origin).catch(() => {})
+  createMainWindow(appSession, initial)
+  app.on('activate', () => { if (!mainWindow) createMainWindow(appSession) })
 })
 
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => { if (!isMac) app.quit() })
 app.on('before-quit', () => stopCapture())

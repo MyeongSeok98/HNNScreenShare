@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, Copy, Check, Radio, X } from 'lucide-react'
+import { ChevronRight, Copy, Check, X } from 'lucide-react'
+import { Brand } from './room-ui'
 
 export type Route = { kind: 'new' } | { kind: 'lab' } | { kind: 'invite', code: string }
 export type RoomInfo = { code: string, title: string }
@@ -32,7 +33,7 @@ export function Lobby({route, roomInfo, name, setName, publicDeployment, joining
   return <main className="lobby">
     <div className="illustration"><div className="wall"><div className="moon"/><div className="mountain"/><div className="mountain near"/></div>
       <div className="window"><div className="planet"/><div className="orbit"/></div>
-      <div className="chip"><Radio/> HNNShare</div>
+      <div className="chip"><Brand/></div>
     </div>
     <form onSubmit={e=>{e.preventDefault();if(!disabled)join(title,publicDeployment&&creating?createCode:undefined)}}>
       <h1>{heading}</h1>

@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { parseInvite, parseWindowSource, allowedPage } = require('../capture-policy.cjs')
+const { parseInvite, parseWindowSource, allowedPage, nativeWindowAudio } = require('../capture-policy.cjs')
 
 const origin = 'https://hnnshare.duckdns.org'
 const code = 'a'.repeat(32)
@@ -22,4 +22,20 @@ test('only an external window can be selected for native audio', () => {
   assert.equal(parseWindowSource('screen:0:0'), null)
   assert.equal(parseWindowSource('window:12576:0:0'), null)
   assert.equal(parseWindowSource('window:0:0'), null)
+})
+
+test('Windows native capture keeps the selected HWND and stereo 44.1 kHz', () => {
+  assert.deepEqual(nativeWindowAudio('window:4294967296:0', 'win32', 1234), {
+    args: ['4294967296', '1234'], sampleRate: 44100,
+  })
+})
+
+test('Mac native capture requires an external CGWindowID and uses stereo 48 kHz', () => {
+  assert.deepEqual(nativeWindowAudio('window:654:0', 'darwin', 1234), {
+    args: ['654', '1234'], sampleRate: 48000,
+  })
+  for (const source of ['window:654:1', 'screen:1:0', 'window:4294967296:0', 'window:0:0']) {
+    assert.equal(nativeWindowAudio(source, 'darwin', 1234), null)
+  }
+  assert.equal(nativeWindowAudio('window:654:0', 'linux', 1234), null)
 })
