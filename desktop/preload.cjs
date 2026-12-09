@@ -48,6 +48,7 @@ contextBridge.executeInMainWorld({ func: () => {
     let stopped = false
     let subscription
     let captureId
+    let sampleRate
     const earlyEnds = new Set()
     let scheduledUntil = 0
 
@@ -69,7 +70,7 @@ contextBridge.executeInMainWorld({ func: () => {
       const frames = samples.length / 2
       const now = context.currentTime
       if (!frames || scheduledUntil > now + 0.2) return
-      const audio = context.createBuffer(2, frames, 44100)
+      const audio = context.createBuffer(2, frames, sampleRate)
       for (let channel = 0; channel < 2; channel += 1) {
         const data = audio.getChannelData(channel)
         for (let frame = 0; frame < frames; frame += 1) data[frame] = samples[frame * 2 + channel]
@@ -88,13 +89,15 @@ contextBridge.executeInMainWorld({ func: () => {
     })
 
     const native = await nativeAudio.start().catch(() => null)
-    if (!native || stopped || earlyEnds.has(native.id) || video.readyState !== 'live') {
+    if (!native || (native.sampleRate !== 44100 && native.sampleRate !== 48000) ||
+        stopped || earlyEnds.has(native.id) || video.readyState !== 'live') {
       if (native) nativeAudio.stop(native.id)
       stop()
       return stream
     }
+    sampleRate = native.sampleRate
     captureId = native.id
-    // This track is exclusively the native capture of the selected HWND owner.
+    // The helper captures audio for the application that owns the selected window.
     Object.defineProperty(track, 'label', { value: 'Application Audio' })
     stream.addTrack(track)
     return stream

@@ -264,7 +264,7 @@
 @media (max-width: 760px) {
   .room-shell { min-height: 100dvh; height: auto; }
   .room-header { flex-basis: 60px; }
-  .room-identity .brand { font-size: 18px; }
+  .room-identity .brand img { height: 34px; }
   .room-identity { gap: 6px; }
   .room-identity h1 { font-size: 14px; }
   .room-divider { margin-inline: 3px; }
@@ -279,8 +279,7 @@
 }
 @media (max-width: 490px) {
   .room-header { gap: 6px; padding-inline: 10px; }
-  .room-identity .brand { font-size: 0; gap: 3px; }
-  .room-identity .brand>span { width: 21px; height: 19px; }
+  .room-identity .brand img { height: 30px; }
   .room-actions .room-button, .room-actions .leave-action { width: 32px; height: 34px; padding: 0; }
   .room-actions .room-button>span { display: none; }
   .room-toolbar { min-height: 56px; }

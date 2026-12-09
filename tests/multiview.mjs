@@ -105,6 +105,75 @@ async function stats(p,trackIds) {
   },trackIds)
 }
 
+async function checkMobileViewer(browser,url){
+  const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  phone.setDefaultTimeout(10000)
+  phone.on('pageerror',err=>errors.push(err.message))
+  await phone.goto(url)
+  await phone.locator('#name').fill('모바일 시청자')
+  await phone.locator('#join').click()
+  for(const name of ['하루','모카'])await select(phone,name).click()
+  await phone.getByRole('button',{name:'극장 모드',exact:true}).click()
+  await ready(phone,2).catch(async error=>{
+    const videos=await phone.locator('.remote-video').evaluateAll(elements=>elements.map(element=>({
+      sender:element.closest('article').getAttribute('aria-label'),width:element.videoWidth,time:element.currentTime,paused:element.paused,
+    })))
+    throw new Error('Mobile theater videos: '+JSON.stringify(videos),{cause:error})
+  })
+
+  const pip=phone.locator('.stream-pip')
+  const before=await pip.boundingBox()
+  const video=await pip.locator('video').boundingBox()
+  const cdp=await phone.context().newCDPSession(phone)
+  const x=Math.round(video.x+video.width/2),y=Math.round(video.y+video.height/2)
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]})
+  for(const delta of [20,45,80]){
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-delta,y:y-delta}]})
+  }
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  const moved=await pip.boundingBox()
+  assert.ok(moved.x<before.x-50 && moved.y<before.y-20,'touch dragging the small video must move it')
+
+  await phone.setViewportSize({width:844,height:390})
+  const board=await phone.locator('.screen-board').boundingBox()
+  const rotated=await pip.boundingBox()
+  assert.ok(rotated.x>=board.x-1 && rotated.y>=board.y-1)
+  assert.ok(rotated.x+rotated.width<=board.x+board.width+1 && rotated.y+rotated.height<=board.y+board.height+1)
+
+  const fullscreen=pip.getByRole('button',{name:'영상 전체 화면'})
+  await pip.locator('video').evaluate(element=>{
+    element.requestFullscreen=()=>Promise.reject(new TypeError('Fullscreen blocked by host browser'))
+    element.webkitEnterFullscreen=undefined
+  })
+  await fullscreen.click()
+  const exit=phone.getByRole('button',{name:'영상 전체 화면 닫기'})
+  await exit.waitFor()
+  const expanded=await pip.locator('video').boundingBox()
+  assert.ok(expanded.width>800 && expanded.height>360,'in-page fullscreen must fill the landscape viewport')
+  assert.equal(await pip.locator('video').evaluate(element=>element.paused),false)
+  await exit.click()
+  assert.equal(await exit.count(),0)
+  assert.ok((await pip.boundingBox()).width<300)
+
+  await pip.locator('video').evaluate(element=>{
+    element.requestFullscreen=undefined
+    element.webkitEnterFullscreen=()=>{
+      element.dataset.nativeFullscreenCalled='true'
+      element.dispatchEvent(new Event('webkitbeginfullscreen'))
+    }
+  })
+  await fullscreen.click()
+  assert.equal(await pip.locator('video').getAttribute('data-native-fullscreen-called'),'true')
+  await pip.locator('video').evaluate(element=>element.dispatchEvent(new Event('webkitendfullscreen')))
+  assert.equal(await exit.count(),0,'native video fullscreen should avoid the in-page fallback')
+
+  await phone.evaluate(()=>Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:undefined}))
+  await phone.locator('#share').click()
+  assert.match(await phone.getByRole('alert').innerText(),/이 브라우저에서는 화면을 공유할 수 없어요/)
+  await ready(phone,2)
+  await phone.close()
+}
+
 try {
   const [chrome, edge]=await Promise.all([browser('chrome'),browser('msedge')])
   const viewer=await page(chrome,base,true)
@@ -237,8 +306,9 @@ try {
   await b.locator('#stop').click()
   await ready(viewer,1)
   assert.equal(await viewer.locator('.stream-main').getAttribute('aria-label'),'모카 화면')
+  await checkMobileViewer(chrome,url)
   assert.deepEqual(errors,[])
-  console.log('PASS: three active SFU streams, switching layout and main, dragging/key moves, unsubscription of hidden audio/video, volume restore, small viewport, stop and removal')
+  console.log('PASS: SFU multiview, audio controls, pointer and keyboard drag, mobile touch drag and rotation, fullscreen fallbacks, unsupported capture, reconnect and stop')
 } finally {
   await Promise.all(sessions.map(b=>b.close()))
 }

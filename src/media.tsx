@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { RemoteTrack, Track } from 'livekit-client'
-import { Volume2, VolumeX, Maximize, Pin, PinOff } from 'lucide-react'
+import { Volume2, VolumeX, Maximize, Minimize, Pin, PinOff } from 'lucide-react'
 import type { StreamSound } from './listening'
 import type { QualityPreference } from './quality'
 
@@ -62,13 +62,24 @@ function Sound({track,settings,silent,toggle,setLevel}: {
 
 export type ScreenAudioStatus = 'none'|'connecting'|'muted'|'ready'
 
-export function Viewer({video,audio,audioStatus,name,settings,silent,toggleMute,setLevel,pinned,pin,promote,
-  quality,setQuality,overlay}:{
+type FullscreenVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+  webkitSupportsFullscreen?: boolean
+  webkitDisplayingFullscreen?: boolean
+}
+
+export function Viewer({id,video,audio,audioStatus,name,settings,silent,toggleMute,setLevel,pinned,pin,promote,
+  quality,setQuality,overlay,onFullscreenChange}:{
+  id:string, onFullscreenChange:(id:string,active:boolean)=>void,
   video?:RemoteTrack, audio?:RemoteTrack, audioStatus:ScreenAudioStatus, name:string, settings:StreamSound,
   silent:boolean, toggleMute:()=>void, setLevel:(level:number)=>void, pinned:boolean, pin:()=>void,
   promote?:()=>void, quality:QualityPreference, setQuality:(quality:QualityPreference)=>void, overlay?:ReactNode,
 }) {
-  const ref=useRef<HTMLVideoElement>(null)
+  const ref=useRef<FullscreenVideo>(null)
+  const openFullscreen=useRef<HTMLButtonElement>(null)
+  const closeFullscreen=useRef<HTMLButtonElement>(null)
+  const [expandedTrack,setExpandedTrack]=useState<RemoteTrack|null>(null)
+  const expanded=!!video&&expandedTrack===video
   const [size,setSize]=useState<{track:RemoteTrack,width:number,height:number}>()
   function readSize(element:HTMLVideoElement){
     if(video&&element.videoWidth&&element.videoHeight){
@@ -79,23 +90,87 @@ export function Viewer({video,audio,audioStatus,name,settings,silent,toggleMute,
     if(!video)return
     const el=ref.current!
     video.attach(el)
-    return ()=>{video.detach(el)}
-  },[video])
+    const fullscreenChanged=()=>onFullscreenChange(id,document.fullscreenElement===el||el.webkitDisplayingFullscreen===true)
+    const enterNative=()=>onFullscreenChange(id,true)
+    const exitNative=()=>onFullscreenChange(id,false)
+    el.addEventListener('fullscreenchange',fullscreenChanged)
+    el.addEventListener('webkitbeginfullscreen',enterNative)
+    el.addEventListener('webkitendfullscreen',exitNative)
+    return ()=>{
+      el.removeEventListener('fullscreenchange',fullscreenChanged)
+      el.removeEventListener('webkitbeginfullscreen',enterNative)
+      el.removeEventListener('webkitendfullscreen',exitNative)
+      exitNative()
+      video.detach(el)
+    }
+  },[video,id,onFullscreenChange])
+
+  useEffect(()=>{
+    if(!expanded)return
+    const close=closeFullscreen.current
+    close?.focus({preventScroll:true})
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.key==='Tab'){
+        event.preventDefault()
+        close?.focus({preventScroll:true})
+      }else if(event.key==='Escape'){
+        event.preventDefault()
+        close?.click()
+      }
+    }
+    document.addEventListener('keydown',onKey)
+    return ()=>{
+      document.removeEventListener('keydown',onKey)
+      openFullscreen.current?.focus({preventScroll:true})
+    }
+  },[expanded])
+
+  async function enterFullscreen(){
+    const element=ref.current
+    if(!video||!element)return
+    try {
+      if(document.fullscreenEnabled&&element.requestFullscreen){
+        await element.requestFullscreen()
+        return
+      }
+    }catch{
+      // An embedded browser can deny fullscreen even when it exposes the API.
+    }
+    if(ref.current!==element||document.fullscreenElement===element||element.webkitDisplayingFullscreen)return
+    try {
+      if(element.webkitEnterFullscreen&&element.webkitSupportsFullscreen!==false){
+        element.webkitEnterFullscreen()
+        return
+      }
+    }catch{
+      // WebKit can reject native fullscreen for a live video.
+    }
+    setExpandedTrack(video)
+    onFullscreenChange(id,true)
+  }
+
   return <>
-    <div className="screen">
-      {video?<video className="remote-video" autoPlay muted playsInline ref={ref} onClick={promote}
+    <div className="screen" data-expanded={expanded||undefined} role={expanded?'dialog':undefined}
+      aria-modal={expanded||undefined} aria-label={expanded?name+' 영상 전체 화면':undefined}>
+      {video?<video className="remote-video" autoPlay muted playsInline ref={ref} onClick={expanded?undefined:promote}
         onResize={event=>readSize(event.currentTarget)} onLoadedMetadata={event=>readSize(event.currentTarget)}
-        title={promote?'클릭해서 주 화면으로 전환':undefined}/>:<div className="stream-loading" role="status">화면 연결 중…</div>}
-      <span className="badge" title={name}><i/><span>{name}</span>{pinned&&<span className="main-indicator">고정</span>}</span>
-      <div className="tile-actions">
-        <button className="tile-button" type="button" aria-pressed={pinned} onClick={pin}
-          aria-label={pinned?'주 화면 고정 해제':'주 화면으로 고정'} title={pinned?'주 화면 고정 해제':'주 화면으로 고정'}>
-          {pinned?<PinOff/>:<Pin/>}
-        </button>
-        {video&&<button className="tile-button" type="button" aria-label="영상 전체 화면" title="전체 화면"
-          onClick={()=>{void ref.current?.requestFullscreen().catch(()=>{})}}><Maximize/></button>}
-      </div>
-      {overlay}
+        title={!expanded&&promote?'클릭해서 주 화면으로 전환':undefined}/>:<div className="stream-loading" role="status">화면 연결 중…</div>}
+      {expanded?<button ref={closeFullscreen} className="tile-button close-fullscreen" type="button"
+        aria-label="영상 전체 화면 닫기" title="전체 화면 닫기" onClick={()=>{
+          setExpandedTrack(null)
+          onFullscreenChange(id,false)
+        }}><Minimize/></button>:<>
+        <span className="badge" title={name}><i/><span>{name}</span>{pinned&&<span className="main-indicator">고정</span>}</span>
+        <div className="tile-actions">
+          <button className="tile-button" type="button" aria-pressed={pinned} onClick={pin}
+            aria-label={pinned?'주 화면 고정 해제':'주 화면으로 고정'} title={pinned?'주 화면 고정 해제':'주 화면으로 고정'}>
+            {pinned?<PinOff/>:<Pin/>}
+          </button>
+          {video&&<button ref={openFullscreen} className="tile-button" type="button" aria-label="영상 전체 화면" title="전체 화면"
+            onClick={()=>void enterFullscreen()}><Maximize/></button>}
+        </div>
+        {overlay}
+      </>}
     </div>
     <div className="tile-audio">
       {video&&audio?.source===Track.Source.ScreenShareAudio&&<Sound track={audio} settings={settings}

@@ -93,12 +93,29 @@
   border-color: #39394a;
   color: #eeeef7;
   border-radius: 8px;
+  touch-action: manipulation;
 }
 .tile-button:hover, .tile-button[aria-pressed="true"] {
   background: #3e3358;
   border-color: #55446e;
 }
-.tile-button svg { width: 15px; height: 15px; }
+.tile-button svg { width: 15px; height: 15px; pointer-events: none; }
+html:has(.screen[data-expanded]) { overflow: hidden; }
+.room-viewer .screen[data-expanded] {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  aspect-ratio: auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #000;
+}
+.screen[data-expanded] .close-fullscreen {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+}
 .room-viewer .stream-tile .badge { top: 11px; left: 11px; padding: 4px 8px; max-width: calc(100% - 95px); }
 .main-indicator { color: #ddcaff; font-size: 11px; flex: none; }
 .tile-audio {
@@ -144,11 +161,20 @@
 .stream-tile.stream-pip {
   position: absolute;
   z-index: 3;
+  left: var(--pip-x);
+  top: var(--pip-y);
+  transform: translate(calc(-1 * var(--pip-x)), calc(-1 * var(--pip-y)));
   width: clamp(167px, 30%, 340px);
   border-color: #656078;
   box-shadow: 0 8px 28px #0009;
 }
+.stream-tile.stream-pip:has(.screen[data-expanded]) {
+  z-index: 10;
+  transform: none;
+}
 .stream-pip .screen { aspect-ratio: 16 / 9; flex: auto; }
+.stream-pip .screen:not([data-expanded]) :is(.remote-video, .stream-loading) { touch-action: none; cursor: grab; }
+.stream-pip .screen:not([data-expanded]) :is(.remote-video, .stream-loading):active { cursor: grabbing; }
 .stream-pip .tile-audio { min-height: 34px; padding-block: 2px; }
 .pip-handle {
   position: absolute;
@@ -172,6 +198,10 @@
 }
 .theater-switch .room-button { height: 32px; padding-inline: 9px; }
 .theater-switch svg { width: 15px; }
+
+@media (pointer: coarse) {
+  .pip-handle { width: 44px; height: 44px; }
+}
 
 @media (max-width: 950px) {
   .layout-tabs button { padding-inline: 8px; gap: 5px; }

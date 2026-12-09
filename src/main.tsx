@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConnectionState, Room, RoomEvent, Track, VideoPreset, VideoQuality } from 'livekit-client'
 import { MonitorUp, Settings2 } from 'lucide-react'
@@ -107,6 +107,12 @@ function Lab() {
     if(r.state===ConnectionState.Connected)syncSubscriptions(r,watchRef.current,next,fullscreen.current)
   }
 
+  const changeFullscreen=useCallback((id:string,active:boolean)=>{
+    if(active===(fullscreen.current===id))return
+    fullscreen.current=active?id:null
+    if(room?.state===ConnectionState.Connected)syncSubscriptions(room,watchRef.current,qualityRef.current,fullscreen.current)
+  },[room])
+
   function resetWatch() {
     setListening(initialListening)
     qualityRef.current=new Map()
@@ -212,16 +218,10 @@ function Lab() {
       RoomEvent.ConnectionStateChanged,RoomEvent.Reconnected] as const
     for(const event of events)room.on(event,scheduleSync)
     const unload=()=>{cancelCapture();void room.disconnect()}
-    const onFullscreen=()=>{
-      fullscreen.current=document.fullscreenElement?.closest<HTMLElement>('[data-stream-id]')?.dataset.streamId??null
-      scheduleSync()
-    }
-    document.addEventListener('fullscreenchange',onFullscreen)
     window.addEventListener('pagehide',unload)
     sync()
     return ()=>{
       disposed=true
-      document.removeEventListener('fullscreenchange',onFullscreen)
       window.removeEventListener('pagehide',unload)
       for(const event of events)room.off(event,scheduleSync)
       room.off(RoomEvent.Disconnected,disconnected).off(RoomEvent.TrackSubscriptionFailed,failed)
@@ -230,6 +230,10 @@ function Lab() {
 
   async function start(r:Room){
     if(captureAbort.current)return
+    if(typeof navigator.mediaDevices?.getDisplayMedia!=='function'){
+      setError('이 브라우저에서는 화면을 공유할 수 없어요. 다른 사람의 화면은 볼 수 있어요.')
+      return
+    }
     const controller=new AbortController()
     captureAbort.current=controller
     setCapturing(true);setError('')
@@ -326,7 +330,7 @@ function Lab() {
             cycle={()=>changeWatch(room,{type:'cycle'})}
             toggleMute={id=>setListening(state=>updateListening(state,{type:'mute',id}))}
             setLevel={(id,level)=>setListening(state=>updateListening(state,{type:'volume',id,level}))}
-            setQuality={(id,quality)=>changeQuality(room,id,quality)}/>:
+            setQuality={(id,quality)=>changeQuality(room,id,quality)} onFullscreenChange={changeFullscreen}/>:
             <EmptyViewer connecting={playing.size>0} hasStreams={people.some(person=>person.sharing)}
               hasPeers={people.length>0} localSharing={local.sharing} invite={invite} openPanel={panelOpen?undefined:()=>setPanelOpen(true)}/>}
         </section>

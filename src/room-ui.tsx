@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react'
-import { ArrowUpRight, ChevronRight, Eye, Grid2X2, Link2, LogOut, Monitor, MonitorUp, PanelRight, PictureInPicture2, Play, Square, Volume2, VolumeX } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Eye, Grid2X2, Link2, LogOut, Monitor, MonitorUp, PanelRight, PictureInPicture2, Square, Volume2, VolumeX } from 'lucide-react'
 import type { LayoutMode } from './watch-layout'
+import logo from './assets/hnnshare-logo.webp'
+import icon from './assets/hnnshare-icon.png'
 
-export function Brand() {
-  return <div className="brand"><span><Play fill="white"/></span>HNNShare</div>
+export function Brand({ compact = false }: { compact?: boolean }) {
+  return <picture className="brand">
+    {compact&&<source media="(max-width: 490px)" srcSet={icon}/>}
+    <img src={logo} alt="HNNShare"/>
+  </picture>
 }
 
 export function LabLink() {
@@ -18,7 +23,7 @@ export function RoomHeader({title, lab, connected, busy, sharing, invite, start,
 }) {
   return <header className="room-header">
     <div className="room-identity">
-      <Brand/>
+      <Brand compact/>
       <span className="room-divider" aria-hidden="true"/>
       <h1 title={title}>{title}</h1>
     </div>

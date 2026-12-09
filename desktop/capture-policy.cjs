@@ -21,4 +21,14 @@ function parseWindowSource(id) {
   return /^window:([1-9]\d{0,17}):0$/.exec(id)?.[1] ?? null
 }
 
-module.exports = { allowedPage, parseInvite, parseWindowSource }
+function nativeWindowAudio(id, platform, parentPid) {
+  const windowId = parseWindowSource(id)
+  if (!windowId) return null
+  const args = [windowId, String(parentPid)]
+  if (platform === 'win32') return { args, sampleRate: 44100 }
+  // CGWindowID is a UInt32. Unlike Windows, the native BrowserWindow handle is an NSView pointer.
+  if (platform === 'darwin' && Number(windowId) <= 0xffffffff) return { args, sampleRate: 48000 }
+  return null
+}
+
+module.exports = { allowedPage, parseInvite, parseWindowSource, nativeWindowAudio }
