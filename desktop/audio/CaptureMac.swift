@@ -28,7 +28,7 @@ private final class AudioOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, sample.isValid, sample.dataIsReady,
+        guard type == .audio, sample.isValid, CMSampleBufferDataIsReady(sample),
               let description = sample.formatDescription,
               let audioDescription = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
               audioDescription.mFormatID == kAudioFormatLinearPCM,
