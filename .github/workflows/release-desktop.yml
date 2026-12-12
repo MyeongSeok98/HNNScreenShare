@@ -1,0 +1,106 @@
+name: Publish HNNShare desktop release
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: win-x64
+            runner: windows-2025
+          - target: mac-arm64
+            runner: macos-15
+            mac_arch: arm64
+          - target: mac-x64
+            runner: macos-15-intel
+            mac_arch: x64
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        run: npm.cmd --prefix desktop ci
+      - name: Install Mac dependencies
+        if: runner.os == 'macOS'
+        run: npm --prefix desktop ci --ignore-scripts
+      - run: npm --prefix desktop test
+      - name: Package Windows app
+        if: runner.os == 'Windows'
+        run: npm.cmd --prefix desktop run package:win
+      - name: Package Mac app
+        if: runner.os == 'macOS'
+        run: npm --prefix desktop run package:mac -- --arch=${{ matrix.mac_arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hnnshare-desktop-${{ matrix.target }}
+          path: desktop/release/HNNShare-*-${{ matrix.target }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    name: Publish all desktop builds
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: hnnshare-desktop-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' desktop/package.json)"
+          tag="v${version}+build.${GITHUB_RUN_NUMBER}"
+          assets=(
+            "release-assets/HNNShare-${version}-win-x64.zip"
+            "release-assets/HNNShare-${version}-mac-arm64.zip"
+            "release-assets/HNNShare-${version}-mac-x64.zip"
+          )
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing release archive: $asset"
+              exit 1
+            fi
+          done
+
+          if draft="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
+            if [[ "$draft" == 'false' ]]; then
+              echo "Release $tag is already published."
+              exit 0
+            fi
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --draft --target "$GITHUB_SHA" \
+              --title "HNNShare $version (빌드 $GITHUB_RUN_NUMBER)" --generate-notes
+          fi
+          gh release edit "$tag" --draft=false

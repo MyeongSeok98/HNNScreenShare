@@ -211,7 +211,10 @@ function createMainWindow(appSession, url = origin) {
 }
 
 app.whenReady().then(() => {
-  if (isMac && !app.isPackaged) app.dock.setIcon(icon)
+  if (isMac) {
+    app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion() })
+    if (!app.isPackaged) app.dock.setIcon(icon)
+  }
   const appSession = session.fromPartition('persist:hnnshare')
   appSession.setPermissionCheckHandler((web, permission, requestOrigin, details) => {
     if (permission === 'display-capture') trace('permission check', { requestOrigin, main:details.isMainFrame })
@@ -248,6 +251,13 @@ app.whenReady().then(() => {
       } },
       ...(isMac ? [] : [{ type: 'separator' }, { label: '종료', role: 'quit' }]),
     ] },
+    ...(!isMac ? [{ label: '도움말', submenu: [
+      { label: 'HNNShare 정보', click: () => {
+        if (mainWindow) void dialog.showMessageBox(mainWindow, {
+          type: 'info', title: 'HNNShare 정보', message: 'HNNShare', detail: '앱 버전 ' + app.getVersion(),
+        })
+      } },
+    ] }] : []),
   ]))
   createMainWindow(appSession, initial)
   app.on('activate', () => { if (!mainWindow) createMainWindow(appSession) })

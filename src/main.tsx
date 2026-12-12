@@ -17,7 +17,10 @@ import './room.css'
 import './multiview.css'
 
 const browser = navigator.userAgent.includes('Edg/') ? 'Edge' : 'Chrome'
+const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints>1)
 const V = Track.Source.ScreenShare, A = Track.Source.ScreenShareAudio
+const captureUnavailable = '이 브라우저에서는 화면을 공유할 수 없어요. 다른 사람의 화면은 볼 수 있어요.'
 const audioNotes: Record<Capture['audioStatus'], string> = {
   'shared': '공유하던 오디오 연결이 종료됐어요.',
   'no-track': '브라우저에서 이 창의 오디오 트랙을 받지 못했어요. 공유 선택 창에 앱 오디오 옵션이 있는지 확인해 주세요.',
@@ -231,7 +234,7 @@ function Lab() {
   async function start(r:Room){
     if(captureAbort.current)return
     if(typeof navigator.mediaDevices?.getDisplayMedia!=='function'){
-      setError('이 브라우저에서는 화면을 공유할 수 없어요. 다른 사람의 화면은 볼 수 있어요.')
+      setError(captureUnavailable)
       return
     }
     const controller=new AbortController()
@@ -244,7 +247,7 @@ function Lab() {
       }
     }
     try {
-      const stream=await navigator.mediaDevices.getDisplayMedia(captureOptions(fps))
+      const stream=await navigator.mediaDevices.getDisplayMedia(mobile?{video:true,audio:false}:captureOptions(fps))
       const local=r.localParticipant
       const session=await publishCapture(stream,t=>{
         if(t.kind!=='video')return local.publishTrack(t,{source:A,dtx:false})
@@ -260,7 +263,12 @@ function Lab() {
       }
     }catch(e){
       reset()
-      if(!controller.signal.aborted)setError(e instanceof DOMException && e.name==='NotAllowedError'
+      if(controller.signal.aborted)return
+      if(e instanceof DOMException && e.name==='NotSupportedError'){
+        setError(captureUnavailable)
+        return
+      }
+      setError(e instanceof DOMException && e.name==='NotAllowedError'
         ?'공유 선택을 취소했거나 허용하지 않았어요.':'공유를 시작하지 못했어요. 창이 열려 있는지 확인하고 다시 시도하세요.')
     }
   }
@@ -321,7 +329,7 @@ function Lab() {
         {alert}
         {capture&&<div id="share-status" className="share-notice" role="status">
           <MonitorUp/><div><strong>{surface==='browser'?'탭':surface==='window'?'창':'화면'} · {live?(surface==='browser'?'탭 소리만 공유 중':'앱 소리만 공유 중'):'영상만 공유 중'}</strong>
-            {!live&&<span>{surface==='monitor'?'전체 화면을 공유할 때는 소리를 보내지 않아요.':audioNotes[capture.audioStatus]}</span>}
+            {!live&&!mobile&&<span>{surface==='monitor'?'전체 화면을 공유할 때는 소리를 보내지 않아요.':audioNotes[capture.audioStatus]}</span>}
           </div>
         </div>}
         <section className="room-viewer" aria-label="시청 화면">

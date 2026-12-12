@@ -49,3 +49,9 @@ npm ci
 HNNSHARE_DESKTOP_EXE='/Applications/HNNShare.app/Contents/MacOS/HNNShare' \
   node --env-file=.env.deploy desktop/tests/public-smoke.mjs
 ```
+
+## GitHub Releases
+
+PR 병합이나 직접 푸시로 `master` 브랜치가 갱신되면 **Publish HNNShare desktop release**가 Windows x64, Mac Apple Silicon, Mac Intel 빌드를 실행한다. 세 ZIP이 모두 준비되면 GitHub 저장소의 **Releases**에 한 번에 게시한다.
+
+릴리스 태그는 `v0.1.0+build.1`처럼 데스크톱 버전과 Actions 빌드 번호를 사용한다. 같은 앱 버전의 후속 빌드도 별도 릴리스로 남는다.

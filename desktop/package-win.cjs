@@ -1,7 +1,7 @@
 const { cpSync, existsSync, mkdirSync, renameSync } = require('node:fs')
 const { join, dirname } = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { version } = require('./package.json')
+const { productName, version } = require('./package.json')
 
 if (process.platform !== 'win32' || process.arch !== 'x64') {
   throw Error('Build the Windows x64 distribution on Windows x64.')
@@ -40,7 +40,9 @@ for (const file of ['LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT']) {
 }
 async function archiveApp() {
   const { resedit } = await import('@electron/packager/resedit')
-  await resedit(brandedExe, { iconPath: join(__dirname, 'icons', 'hnnshare.ico') })
+  await resedit(brandedExe, {
+    iconPath: join(__dirname, 'icons', 'hnnshare.ico'), productName, productVersion: version, fileVersion: version,
+  })
   const zip = join(release, name + '.zip')
   const archive = spawnSync('tar.exe', ['-a', '-cf', zip, '-C', release, name], { stdio: 'inherit' })
   if (archive.error) throw archive.error

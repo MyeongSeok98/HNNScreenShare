@@ -105,8 +105,9 @@ async function stats(p,trackIds) {
   },trackIds)
 }
 
-async function checkMobileViewer(browser,url){
-  const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+async function checkMobileViewer(browser,url,viewer){
+  const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
+    userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1'})
   phone.setDefaultTimeout(10000)
   phone.on('pageerror',err=>errors.push(err.message))
   await phone.goto(url)
@@ -167,10 +168,56 @@ async function checkMobileViewer(browser,url){
   await pip.locator('video').evaluate(element=>element.dispatchEvent(new Event('webkitendfullscreen')))
   assert.equal(await exit.count(),0,'native video fullscreen should avoid the in-page fallback')
 
-  await phone.evaluate(()=>Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:undefined}))
+  await phone.evaluate(()=>{
+    Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:undefined,writable:true})
+  })
   await phone.locator('#share').click()
-  assert.match(await phone.getByRole('alert').innerText(),/이 브라우저에서는 화면을 공유할 수 없어요/)
+  const unavailable=phone.getByRole('alert').filter({hasText:'다른 사람의 화면은 볼 수 있어요.'})
+  await unavailable.waitFor({timeout:3000})
+  assert.equal(await phone.getByRole('dialog').count(),0)
+
+  await phone.evaluate(()=>{
+    navigator.mediaDevices.getDisplayMedia=async()=>{
+      throw new DOMException('This browser cannot capture the screen','NotSupportedError')
+    }
+  })
+  await phone.locator('#share').click()
+  await unavailable.waitFor()
   await ready(phone,2)
+
+  await phone.evaluate(()=>{
+    navigator.mediaDevices.getDisplayMedia=async options=>{
+      window.testMobileCaptureOptions=options
+      const canvas=document.createElement('canvas')
+      canvas.width=360;canvas.height=640
+      const context=canvas.getContext('2d')
+      let frame=0
+      function paint(){
+        context.fillStyle=`hsl(${frame++ % 360} 75% 50%)`
+        context.fillRect(0,0,canvas.width,canvas.height)
+      }
+      paint()
+      const stream=canvas.captureStream(15)
+      const [video]=stream.getVideoTracks()
+      const settings=video.getSettings.bind(video)
+      video.getSettings=()=>({...settings(),displaySurface:'monitor'})
+      const timer=setInterval(()=>video.readyState==='ended'?clearInterval(timer):paint(),66)
+      return stream
+    }
+  })
+  await phone.locator('#share').click()
+  await phone.locator('#local').waitFor()
+  assert.deepEqual(await phone.evaluate(()=>window.testMobileCaptureOptions),{video:true,audio:false})
+  assert.match(await phone.locator('#share-status').innerText(),/영상만 공유 중/)
+  await select(viewer,'모바일 시청자').click()
+  const mobileTile=tile(viewer,'모바일 시청자')
+  await viewer.waitForFunction(()=>{
+    const video=document.querySelector('article[aria-label="모바일 시청자 화면"] video')
+    return video?.videoWidth>0 && video.currentTime>0
+  })
+  assert.equal(await mobileTile.locator('audio').count(),0)
+  await phone.locator('#stop').click()
+  await mobileTile.waitFor({state:'detached'})
   await phone.close()
 }
 
@@ -306,9 +353,9 @@ try {
   await b.locator('#stop').click()
   await ready(viewer,1)
   assert.equal(await viewer.locator('.stream-main').getAttribute('aria-label'),'모카 화면')
-  await checkMobileViewer(chrome,url)
+  await checkMobileViewer(chrome,url,viewer)
   assert.deepEqual(errors,[])
-  console.log('PASS: SFU multiview, audio controls, pointer and keyboard drag, mobile touch drag and rotation, fullscreen fallbacks, unsupported capture, reconnect and stop')
+  console.log('PASS: SFU multiview, audio controls, drag and fullscreen, mobile browser video sharing and unsupported capture, reconnect and stop')
 } finally {
   await Promise.all(sessions.map(b=>b.close()))
 }

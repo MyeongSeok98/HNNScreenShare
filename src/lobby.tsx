@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Copy, Check, X } from 'lucide-react'
+import { version } from '../package.json'
 import { Brand } from './room-ui'
 
 export type Route = { kind: 'new' } | { kind: 'lab' } | { kind: 'invite', code: string }
@@ -51,6 +52,7 @@ export function Lobby({route, roomInfo, name, setName, publicDeployment, joining
       {alert}
       {creating?publicDeployment===false&&<a className="lab-link" href="/lab">기존 화면 공유 시험방</a>:
         <a className="lab-link" href="/">새 방 만들기</a>}
+      <small>웹 버전 {version}</small>
     </form>
   </main>
 }
@@ -81,7 +83,7 @@ export function Invite({room, onClose}: {room:RoomInfo, onClose:()=>void}) {
       {copy==='copied'?<Check/>:<Copy/>}{copy==='copied'?'링크를 복사했어요':'초대 링크 복사'}
     </button>
     {copy==='select'&&<small role="status">Ctrl+C로 선택한 링크를 복사하세요.</small>}
-    <small>{location.protocol==='https:'?'이 링크를 Chrome이나 Edge에서 열면 방에 입장할 수 있어요.':
+    <small>{location.protocol==='https:'?'이 링크를 브라우저에서 열면 방에 입장할 수 있어요.':
       '이 로컬 주소는 지금 사용하는 PC에서 열 수 있어요.'}</small>
   </dialog>
 }
