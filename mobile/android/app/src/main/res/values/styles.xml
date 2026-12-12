@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.HNNShare" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#15151D</item>
+        <item name="android:colorAccent">#C7ACFF</item>
+        <item name="android:colorButtonNormal">#333040</item>
+        <item name="android:colorControlNormal">#AAA8BE</item>
+    </style>
+</resources>
