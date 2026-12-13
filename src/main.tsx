@@ -5,13 +5,15 @@ import { MonitorUp, Settings2 } from 'lucide-react'
 import { captureOptions, publishCapture, type Capture } from './capture'
 import { Preview } from './media'
 import { WindowCheck, type Check } from './WindowCheck'
-import { Lobby, Invite, readRoute, invitePath, type Credentials, type RoomInfo } from './lobby'
-import { Brand, LabLink, RoomHeader, RoomToolbar, RoomSidebar, EmptyViewer } from './room-ui'
+import { Lobby, Invite, readRoute, listedPath, type Credentials, type JoinRequest, type RoomInfo } from './lobby'
+import { RoomHeader, RoomHeading, RoomToolbar, RoomSidebar, EmptyViewer } from './room-ui'
+import { avatarAttribute, readProfile, remoteAvatar, writeProfile, type Profile } from './profile'
 import { Multiview, type WatchedScreen } from './multiview'
 import { initialWatchLayout, updateWatchLayout, visibleScreens, type WatchAction, type WatchLayout } from './watch-layout'
 import { initialListening, isSilent, streamSound, updateListening } from './listening'
 import { requestedQuality, screenEncodings, type QualityPreference } from './quality'
 import { SenderStats } from './video-metrics'
+import { startRoomTelemetry } from './room-telemetry'
 import './style.css'
 import './room.css'
 import './multiview.css'
@@ -50,13 +52,15 @@ function syncSubscriptions(room:Room, layout:WatchLayout, preferences:QualityPre
 function Lab() {
   const [name,setName]=useState(browser)
   const [route,setRoute]=useState(()=>readRoute(location.pathname))
-  const [publicDeployment,setPublicDeployment]=useState<boolean|undefined>(
-    location.protocol==='http:'?false:undefined)
+  const [profile,setProfile]=useState(readProfile)
   const [roomInfo,setRoomInfo]=useState<RoomInfo>()
   const [inviting,setInviting]=useState(false)
   const [panelOpen,setPanelOpen]=useState(true)
   const [room,setRoom]=useState<Room>()
+  const roomDiagnostics=useRef<string|undefined>(undefined)
   const [joining,setJoining]=useState(false)
+  const joiningRef=useRef(false)
+  const invited=useRef<string|null>(null)
   const [watch,setWatch]=useState(initialWatchLayout)
   const [listening,setListening]=useState(initialListening)
   const [qualities,setQualities]=useState<QualityPreferences>(()=>new Map())
@@ -125,43 +129,37 @@ function Lab() {
     setWatch(initialWatchLayout)
   }
 
-  useEffect(()=>{
-    if(location.protocol!=='https:' || route.kind!=='new')return
-    const controller=new AbortController()
-    fetch('/api/config',{signal:controller.signal})
-      .then(async response=>{
-        if(!response.ok)throw Error('Room settings unavailable')
-        const {publicDeployment}:{publicDeployment:boolean}=await response.json()
-        if(!controller.signal.aborted)setPublicDeployment(publicDeployment)
-      })
-      .catch(()=>{if(!controller.signal.aborted)setError('방 설정을 불러오지 못했어요. 새로고침해 주세요.')})
-    return ()=>controller.abort()
-  },[route.kind])
+  function saveProfile(updated:Profile) {
+    writeProfile(updated)
+    setProfile(updated)
+  }
+
+  useEffect(()=>{try{writeProfile(profile)}catch{}},[])
 
   useEffect(()=>{
-    if(route.kind!=='invite')return
-    const controller=new AbortController()
-    fetch('/api/rooms/'+encodeURIComponent(route.code), {signal:controller.signal})
-      .then(async response=>{
-        if(!response.ok)throw Error(response.status===404?'방이 없거나 초대 링크가 만료됐어요.':'방 정보를 불러오지 못했어요.')
-        const result:{room:RoomInfo}=await response.json()
-        if(!controller.signal.aborted)setRoomInfo(result.room)
-      })
-      .catch(err=>{if(!controller.signal.aborted)setError(err.message)})
-    return ()=>controller.abort()
+    if(route.kind!=='invite'||invited.current===route.code)return
+    invited.current=route.code
+    void join({})
   },[route])
 
-  async function join(title:string,createCode?:string) {
+  async function join({title,password}:JoinRequest) {
+    if(joiningRef.current)return
+    joiningRef.current=true
     setJoining(true);setError('')
     const r=new Room({adaptiveStream:false,dynacast:true})
-    const creating=route.kind==='new'
+    const creating=route.kind==='create'
     const path=route.kind==='invite'?'/api/rooms/'+encodeURIComponent(route.code)+'/join':
-      creating?'/api/rooms':'/api/token'
+      route.kind==='password'?'/api/rooms/'+encodeURIComponent(route.id)+'/enter':
+        creating?'/api/rooms':'/api/token'
     try {
       const result=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name,title,createCode})})
-      if(result.status===403&&creating&&publicDeployment){
-        setError('방 생성 코드를 확인해 주세요.')
+        body:JSON.stringify({name:route.kind==='lab'?name:profile.name,title,password})})
+      if(result.status===403&&route.kind==='password'){
+        setError('방 비밀번호가 맞지 않아요.')
+        return
+      }
+      if(result.status===429){
+        setError('요청이 많아요. 잠시 후 다시 시도해 주세요.')
         return
       }
       if(result.status===404){
@@ -170,24 +168,28 @@ function Lab() {
         return
       }
       if(!result.ok)throw Error('room request failed')
-      const {url,token,room:info}:Credentials=await result.json()
-      setRoomInfo(info)
-      if(creating && info){
-        history.replaceState(null,'',invitePath(info.code))
-        setRoute({kind:'invite',code:info.code})
-      }
+      const {url,token,room:info,diagnosticsToken}:Credentials=await result.json()
       await r.connect(url,token,{autoSubscribe:false})
+      const avatar=remoteAvatar(profile.photo)
+      if(avatar)void r.localParticipant.setAttributes({[avatarAttribute]:avatar}).catch(()=>{})
+      setRoomInfo(info)
+      if(creating&&info?.id){
+        history.replaceState(null,'',listedPath(info.id))
+        setRoute({kind:'password',id:info.id})
+      }
+      roomDiagnostics.current=diagnosticsToken
       setPanelOpen(true)
       setRoom(r)
       if(creating)setInviting(true)
     } catch {
       await r.disconnect()
-      setError('방에 연결하지 못했어요. 로컬 서버 실행 상태를 확인하고 다시 시도하세요.')
-    } finally {setJoining(false)}
+      setError('방에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.')
+    } finally {joiningRef.current=false;setJoining(false)}
   }
 
   useEffect(()=>{
     if(!room)return
+    const stopTelemetry=roomDiagnostics.current ? startRoomTelemetry(room,roomDiagnostics.current) : undefined
     let disposed=false
     let syncPending=false
     const sync=()=>{
@@ -217,7 +219,7 @@ function Lab() {
     room.on(RoomEvent.Disconnected,disconnected).on(RoomEvent.TrackSubscriptionFailed,failed)
     const events=[RoomEvent.ParticipantConnected,RoomEvent.ParticipantDisconnected,RoomEvent.TrackPublished,
       RoomEvent.TrackUnpublished,RoomEvent.TrackSubscribed,RoomEvent.TrackUnsubscribed,
-      RoomEvent.TrackMuted,RoomEvent.TrackUnmuted,
+      RoomEvent.TrackMuted,RoomEvent.TrackUnmuted,RoomEvent.ParticipantAttributesChanged,
       RoomEvent.ConnectionStateChanged,RoomEvent.Reconnected] as const
     for(const event of events)room.on(event,scheduleSync)
     const unload=()=>{cancelCapture();void room.disconnect()}
@@ -225,6 +227,7 @@ function Lab() {
     sync()
     return ()=>{
       disposed=true
+      stopTelemetry?.()
       window.removeEventListener('pagehide',unload)
       for(const event of events)room.off(event,scheduleSync)
       room.off(RoomEvent.Disconnected,disconnected).off(RoomEvent.TrackSubscriptionFailed,failed)
@@ -273,26 +276,22 @@ function Lab() {
     }
   }
   const alert=error&&<p className="error" role="alert"><span>{error}</span></p>
-  if(!room)return <>
-    <header><Brand/><span className="divider"/><span className="crumb">화면 공유</span>
-      <div className="right">{route.kind==='lab'&&<LabLink/>}</div>
-    </header>
-    <Lobby route={route} roomInfo={roomInfo} name={name} setName={setName} publicDeployment={publicDeployment}
-      joining={joining} join={join} alert={alert}/>
-  </>
+  if(!room)return <Lobby route={route} profile={profile} saveProfile={saveProfile} labName={name} setLabName={setName}
+    joining={joining} join={join} alert={alert}/>
 
   const connected=room.state===ConnectionState.Connected
   const people=[...room.remoteParticipants.values()].map(peer=>({
     id:peer.identity, name:peer.name||peer.identity, sharing:!!peer.getTrackPublication(V),
+    avatar:remoteAvatar(peer.attributes[avatarAttribute]),
   }))
-  const local={id:room.localParticipant.identity,name:room.localParticipant.name||name,sharing:!!capture}
+  const local={id:room.localParticipant.identity,name:room.localParticipant.name||profile.name,sharing:!!capture,avatar:profile.photo}
   const playing=new Set(visibleScreens(watch))
   const screens:WatchedScreen[]=Array.from(playing).flatMap(id=>{
     const peer=room.remoteParticipants.get(id)
     if(!peer)return []
     const audio=peer.getTrackPublication(A)
     const audioStatus=!audio?'none':audio.isMuted?'muted':audio.track?'ready':'connecting'
-    return [{id,name:peer.name||id,video:peer.getTrackPublication(V)?.track,
+    return [{id,name:peer.name||id,video:peer.getTrackPublication(V)?.track,avatar:remoteAvatar(peer.attributes[avatarAttribute]),
       audio:audio?.track,audioStatus,settings:streamSound(listening,id),silent:isSilent(listening,id),
       quality:qualities.get(id)??'auto'}]
   })
@@ -305,7 +304,11 @@ function Lab() {
     resetWatch()
     room?.removeAllListeners(RoomEvent.Disconnected)
     void room?.disconnect()
-    setRoom(undefined);setError('')
+    setRoom(undefined);setRoomInfo(undefined);setError('')
+    if(route.kind!=='lab'){
+      history.replaceState(null,'','/rooms')
+      setRoute({kind:'list'})
+    }
   }
   const localSettings=<section className="self-settings" aria-label="내 화면 공유">
     <h3>{capture?<MonitorUp/>:<Settings2/>}{capture?'내 화면':'화면 공유 설정'}</h3>
@@ -318,39 +321,48 @@ function Lab() {
       </div>}
   </section>
   return <div className="room-shell">
-    <RoomHeader title={roomInfo?.title??'로컬 시험방'} lab={route.kind==='lab'} connected={connected}
+    <RoomHeader lab={route.kind==='lab'} connected={connected}
       busy={capturing} sharing={!!capture} invite={invite} start={()=>void start(room)}
       stop={()=>void capture?.stop()} leave={leave}/>
-    <main className="room-body">
-      <div className="room-main">
-        <RoomToolbar connected={connected} panelOpen={panelOpen} togglePanel={()=>setPanelOpen(value=>!value)}
-          mode={watch.mode} setMode={mode=>changeWatch(room,{type:'mode',mode})}
-          allMuted={listening.allMuted} toggleAllMuted={()=>setListening(state=>updateListening(state,{type:'all'}))}/>
-        {alert}
-        {capture&&<div id="share-status" className="share-notice" role="status">
-          <MonitorUp/><div><strong>{surface==='browser'?'탭':surface==='window'?'창':'화면'} · {live?(surface==='browser'?'탭 소리만 공유 중':'앱 소리만 공유 중'):'영상만 공유 중'}</strong>
-            {!live&&!mobile&&<span>{surface==='monitor'?'전체 화면을 공유할 때는 소리를 보내지 않아요.':audioNotes[capture.audioStatus]}</span>}
-          </div>
-        </div>}
-        <section className="room-viewer" aria-label="시청 화면">
-          {screens.length?<Multiview mode={watch.mode} screens={screens} pinned={watch.pinned}
-            pin={id=>changeWatch(room,{type:'pin',id})} selectedCount={watch.selected.length}
-            cycle={()=>changeWatch(room,{type:'cycle'})}
-            toggleMute={id=>setListening(state=>updateListening(state,{type:'mute',id}))}
-            setLevel={(id,level)=>setListening(state=>updateListening(state,{type:'volume',id,level}))}
-            setQuality={(id,quality)=>changeQuality(room,id,quality)} onFullscreenChange={changeFullscreen}/>:
-            <EmptyViewer connecting={playing.size>0} hasStreams={people.some(person=>person.sharing)}
-              hasPeers={people.length>0} localSharing={local.sharing} invite={invite} openPanel={panelOpen?undefined:()=>setPanelOpen(true)}/>}
-        </section>
+    <main className="room-frame room-page">
+      <RoomHeading title={roomInfo?.title??'로컬 시험방'} connected={connected}
+        participants={people.length+1} sharing={people.filter(person=>person.sharing).length+Number(local.sharing)}/>
+      <div className="room-body">
+        <div className="room-main">
+          <RoomToolbar panelOpen={panelOpen} togglePanel={()=>setPanelOpen(value=>!value)}
+            mode={watch.mode} setMode={mode=>changeWatch(room,{type:'mode',mode})}
+            allMuted={listening.allMuted} toggleAllMuted={()=>setListening(state=>updateListening(state,{type:'all'}))}/>
+          {alert}
+          {capture&&<div id="share-status" className="share-notice" role="status">
+            <MonitorUp/><div><strong>{surface==='browser'?'탭':surface==='window'?'창':'화면'} · {live?(surface==='browser'?'탭 소리만 공유 중':'앱 소리만 공유 중'):'영상만 공유 중'}</strong>
+              {!live&&!mobile&&<span>{surface==='monitor'?'전체 화면을 공유할 때는 소리를 보내지 않아요.':audioNotes[capture.audioStatus]}</span>}
+            </div>
+          </div>}
+          <section className="room-viewer" aria-label="시청 화면">
+            {screens.length?<Multiview mode={watch.mode} screens={screens} pinned={watch.pinned}
+              pin={id=>changeWatch(room,{type:'pin',id})} selectedCount={watch.selected.length}
+              cycle={()=>changeWatch(room,{type:'cycle'})}
+              toggleMute={id=>setListening(state=>updateListening(state,{type:'mute',id}))}
+              setLevel={(id,level)=>setListening(state=>updateListening(state,{type:'volume',id,level}))}
+              setQuality={(id,quality)=>changeQuality(room,id,quality)} onFullscreenChange={changeFullscreen}/>:
+              <EmptyViewer connecting={playing.size>0} hasStreams={people.some(person=>person.sharing)}
+                hasPeers={people.length>0} localSharing={local.sharing} invite={invite} openPanel={panelOpen?undefined:()=>setPanelOpen(true)}/>}
+          </section>
+        </div>
+        <RoomSidebar people={people} local={local} watching={watch.selected} visible={playing} panelOpen={panelOpen}
+          localSettings={localSettings} choose={id=>{
+            setError('');changeWatch(room,{type:'toggle',id})
+          }}/>
       </div>
-      <RoomSidebar people={people} local={local} watching={watch.selected} visible={playing} panelOpen={panelOpen}
-        localSettings={localSettings} choose={id=>{
-          setError('');changeWatch(room,{type:'toggle',id})
-        }}/>
     </main>
     {check&&<WindowCheck check={check} cancel={cancelCapture}/>}
     {inviting&&roomInfo&&<Invite room={roomInfo} onClose={()=>setInviting(false)}/>}
   </div>
 }
-createRoot(document.getElementById('root')!).render(<Lab/>)
+const root = createRoot(document.getElementById('root')!)
+if (/^\/admin\/?$/.test(location.pathname)) {
+  void import('./admin-dashboard').then(({ default: AdminDashboard }) => root.render(<AdminDashboard/>))
+} else {
+  root.render(<Lab/>)
+}
 

@@ -4,10 +4,10 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createLobbyRoom, seedLobbyProfile } from '../../tests/lobby-fixture.mjs'
 
 const origin = process.env.HNNSHARE_PUBLIC_ORIGIN
-const code = process.env.HNNSHARE_CREATE_CODE
-assert.ok(origin && code, 'load the public deployment environment')
+assert.ok(origin, 'load the public deployment environment')
 const appDir = resolve(fileURLToPath(new URL('../', import.meta.url)))
 const packagedExe = process.env.HNNSHARE_DESKTOP_EXE
 const isMac = process.platform === 'darwin'
@@ -98,19 +98,16 @@ try {
   host.setDefaultTimeout(15000)
   host.on('pageerror', error => console.error('Desktop page:', error.message))
   host.on('console', item => { if (item.type() === 'error') console.error('Desktop:', item.text().slice(0, 200)) })
-  await host.locator('#room-name').fill(roomName)
   assert.equal(await host.evaluate(() => !!window.hnnshareDesktopAudio), true, 'desktop audio preload loaded')
-  await host.locator('#name').fill(clientName)
-  await host.locator('#create-code').fill(code)
-  await host.locator('#join').click()
-  await host.locator('#invite-link').waitFor()
-  const invite = await host.locator('#invite-link').inputValue()
+  await host.getByRole('button',{name:/프로필 수정$/}).click()
+  await host.getByLabel('닉네임',{exact:true}).fill(clientName)
+  await host.getByRole('button',{name:'저장',exact:true}).click()
+  const invite = await createLobbyRoom(host,roomName)
   await host.getByRole('button', { name: '닫기', exact: true }).click()
 
   const viewer = await browserPage('msedge', true)
+  await seedLobbyProfile(viewer,'웹 시청자')
   await viewer.goto(invite)
-  await viewer.locator('#name').fill('웹 시청자')
-  await viewer.locator('#join').click()
   await viewer.locator('#share').waitFor()
   const pickerOpening = desktop.waitForEvent('window')
   await host.locator('#share').click()
@@ -172,8 +169,6 @@ try {
   await inviteDialog.getByRole('textbox', { name: '초대 링크 또는 방 코드' }).fill(invite)
   await inviteDialog.getByRole('button', { name: '방 열기' }).click()
   await host.getByRole('heading', { name: roomName, exact: true }).waitFor()
-  await host.locator('#name').fill('앱 재입장')
-  await host.locator('#join').click()
   await host.locator('#share').waitFor()
   console.log('PASS: pasted invite and desktop room entry')
 } finally {

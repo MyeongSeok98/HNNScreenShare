@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HNNShare · 금요일 밤 게임방 · UI 시안 V2</title>
+  <link rel="preload" href="broadcast-room-scenes.png" as="image">
+  <style>
+    @font-face{font-family:Pretendard;src:url("../public/pretendard.woff2") format("woff2");font-display:swap}
+    :root{
+      color-scheme:dark;
+      --bg:#17131d;--header:#1d1724;--surface:#241c2b;--raised:#302537;--line:#514157;
+      --ink:#f2e8ef;--muted:#bdb0c3;
+      --primary:#e8b4cc;--primary-ink:#29192b;
+      --accent:#c1aede;--accent-surface:#3c2c49;
+      --accent-line:color-mix(in srgb,var(--line),var(--accent) 24%);
+      --green:#aecfc0;--live:#f09aaa;
+      --danger-bg:color-mix(in srgb,var(--surface),var(--live) 12%);
+      font:16px/1.5 Pretendard,"Malgun Gothic",system-ui,sans-serif;
+      color:var(--ink);background:var(--bg);
+    }
+    *,*::before,*::after{box-sizing:border-box}
+    body{margin:0}
+    button,input,select{font:inherit}
+    button,select,input[type=range]{touch-action:manipulation}
+    button{color:inherit;cursor:pointer}
+    button:disabled{cursor:default;opacity:.55}
+    button,select{border:1px solid transparent}
+    button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+    :where(h1,h2,h3,p){margin:0}
+    .icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+    .symbols,.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    .skip{position:fixed;z-index:3;left:12px;top:12px;padding:10px 14px;background:var(--accent);color:var(--primary-ink);border-radius:8px;transform:translateY(-180%)}
+    .skip:focus{transform:none}
+    .wrap{width:min(100%,1800px);margin-inline:auto;padding-inline:clamp(12px,1.65vw,28px)}
+    .site-header{border-bottom:1px solid var(--line);background:var(--header)}
+    .header-inner,.header-actions,.brand-group{display:flex;align-items:center}
+    .header-inner{min-height:72px;justify-content:space-between;gap:14px}
+    .brand-group,.header-actions{gap:12px}
+    .brand{width:144px;height:auto;display:block;flex:none}
+    .demo{font-size:.75rem;color:var(--muted);white-space:nowrap}
+    .brand-group .demo{border-left:1px solid var(--line);padding-left:12px}
+    .button,.icon-button,.layout-button,.filter-button,.row-toggle{
+      display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
+      padding:0 13px;border-radius:8px;background:var(--raised);font-size:.875rem;font-weight:650;
+      transition:background-color 140ms,border-color 140ms,color 140ms;
+    }
+    .button{border-color:var(--line);white-space:nowrap}
+    .button:hover,.icon-button:hover,.layout-button:hover,.filter-button:hover,.row-toggle:hover{background:var(--accent-surface)}
+    .button.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary)}
+    .button.primary:hover{background:color-mix(in srgb,var(--primary),var(--ink) 28%)}
+    .button.stop{background:var(--danger-bg);color:var(--live);border-color:color-mix(in srgb,var(--line),var(--live) 25%)}
+    .button.stop:hover{background:color-mix(in srgb,var(--danger-bg),var(--live) 10%)}
+    .page{padding-block:30px 34px}
+    .room-heading{display:flex;justify-content:space-between;align-items:end;gap:18px;margin-bottom:23px}
+    h1{font-size:clamp(1.8rem,3vw,2.55rem);font-weight:780;letter-spacing:-.055em;line-height:1.2}
+    .room-meta{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:8px;color:var(--muted);font-size:.875rem}
+    .dot{width:7px;height:7px;background:currentColor;border-radius:100%;display:inline-block;flex:none}
+    .room-live{color:var(--green);display:inline-flex;align-items:center;gap:7px;font-weight:650}
+    .sep{color:var(--muted)}
+    .workspace{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(248px,284px);align-items:start}
+    .viewer,.room-panel{min-width:0}
+    .toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+    .layout-options{display:flex;gap:5px;padding:3px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+    .layout-button{background:transparent;color:var(--muted);min-height:44px;padding-inline:10px;white-space:nowrap}
+    .layout-button[aria-pressed=true],.filter-button[aria-pressed=true]{background:var(--accent-surface);border-color:var(--accent-line);color:var(--accent)}
+    .layout-button .icon{width:16px;height:16px}
+    .mute-all{background:transparent;font-weight:600;padding-inline:9px}
+    .mute-all[aria-pressed=true]{color:var(--accent);background:var(--accent-surface)}
+    .viewer-content{display:grid;gap:12px;min-width:0}
+    .player{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+    .viewer-content:fullscreen{display:block;background:#080809}
+    .viewer-content:fullscreen .player:not(.fullscreen-target),.viewer-content:fullscreen .strip{display:none}
+    .viewer-content:fullscreen .fullscreen-target{height:100%;display:flex;flex-direction:column;border:0;border-radius:0}
+    .viewer-content:fullscreen .video{aspect-ratio:auto;flex:1}
+    .video{position:relative;aspect-ratio:2.06;background:var(--surface);isolation:isolate}
+    .scene{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:var(--raised)}
+    .scene img{width:200%;height:200%;max-width:none;position:absolute;object-fit:cover;display:block;transform:scale(1.012)}
+    .scene-0 img{transform-origin:25% 25%}
+    .scene-1 img{transform-origin:75% 25%}
+    .scene-2 img{transform-origin:25% 75%}
+    .scene-3 img{transform-origin:75% 75%}
+    .scene-0 img,.scene-2 img{left:0}
+    .scene-1 img,.scene-3 img{left:-100%}
+    .scene-0 img,.scene-1 img{top:0}
+    .scene-2 img,.scene-3 img{top:-100%}
+    .video::after,.preview-image::after{
+      content:"";position:absolute;inset:0;pointer-events:none;
+      background:linear-gradient(175deg,#0a0a0b65,transparent 29%,transparent 72%,#0a0a0b44);
+    }
+    .video-top{position:absolute;z-index:1;inset:12px 12px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+    .live-badge,.main-badge{
+      display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:5px 8px;
+      font-size:.75rem;font-weight:750;line-height:1.25;color:var(--live);background:var(--danger-bg);
+    }
+    .live-badge .dot{width:6px;height:6px}
+    .main-badge{color:var(--ink);background:var(--header)}
+    .main-badge .icon{width:13px;height:13px}
+    .player-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 12px}
+    .player-title,.player-controls,.audio-controls{display:flex;align-items:center;gap:9px;min-width:0}
+    .player-title strong{display:block;font-size:.95rem;line-height:1.2}
+    .player-controls{gap:6px;flex-wrap:wrap}
+    .audio-controls{gap:2px}
+    .icon-button{padding:0;width:44px;min-height:44px;background:transparent;color:var(--muted)}
+    .icon-button[aria-pressed=true]{color:var(--accent);background:var(--accent-surface)}
+    .volume{width:clamp(48px,6vw,88px);height:44px;cursor:pointer;accent-color:var(--accent)}
+    .quality{min-height:44px;border-radius:8px;padding-inline:8px;background:var(--raised);border-color:var(--line);color:var(--muted);font-size:.82rem;cursor:pointer}
+    .avatar{width:36px;height:36px;display:block;flex:none;border-radius:50%}
+    .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr));gap:10px}
+    .preview{min-width:0;position:relative;display:block;width:100%;overflow:hidden;text-align:left;padding:0;border-radius:10px;background:var(--surface);border-color:var(--line)}
+    .preview:hover{border-color:var(--accent)}
+    .preview-image{display:block;aspect-ratio:2.75;position:relative;overflow:hidden}
+    .preview-image .live-badge{position:absolute;left:8px;top:8px;z-index:1}
+    .preview-footer{display:flex;align-items:center;gap:8px;min-height:45px;padding:6px 9px}
+    .preview-footer .icon{margin-left:auto;color:var(--muted);width:15px;height:15px}
+    .preview-footer .avatar{width:25px;height:25px}
+    .preview-name{font-size:.83rem;font-weight:700}
+    .grid-view{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid-view.single-view{grid-template-columns:minmax(0,1fr)}
+    .grid-view .video,.theater-view .video{aspect-ratio:16/9}
+    .grid-view .volume{width:50px}
+    .grid-view .player-controls{margin-left:auto}
+    .grid-view.single-view .volume{width:clamp(48px,6vw,88px)}
+    .theater-switch{padding:9px 12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--muted);font-size:.82rem}
+    .pip{display:block;position:absolute;z-index:1;bottom:12px;right:12px;width:27%;aspect-ratio:16/9;overflow:hidden;padding:0;border-radius:8px;border:1px solid color-mix(in srgb,var(--ink) 65%,transparent);background:var(--surface);box-shadow:0 6px 24px #0008}
+    .pip-profile{position:absolute;bottom:5px;left:5px;display:flex;align-items:center;gap:5px;background:var(--header);border-radius:6px;padding:3px 6px 3px 3px;font-size:.75rem;color:var(--ink)}
+    .pip-profile .avatar{width:20px;height:20px}
+    .room-panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+    .panel-head{padding:15px 15px 12px;border-bottom:1px solid var(--line)}
+    .panel-title{display:flex;align-items:center;gap:8px}
+    .panel-title h2{font-size:1.05rem;letter-spacing:-.02em}
+    .panel-title>span{font-size:.78rem;color:var(--muted)}
+    .panel-filters{display:flex;gap:8px;margin-top:10px}
+    .filter-button{font-size:.8rem;background:transparent;color:var(--muted);padding-inline:10px}
+    .people{list-style:none;margin:0;padding:5px 10px}
+    .person{display:flex;align-items:center;gap:9px;min-width:0;padding:8px 5px}
+    .person+.person{border-top:1px solid color-mix(in srgb,var(--surface),var(--line) 55%)}
+    .person-labels{min-width:0;flex:1}
+    .person-name{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:.85rem;font-weight:730}
+    .person-name small{font-size:.69rem;font-weight:650;color:var(--green)}
+    .row-toggle{width:44px;min-width:44px;padding:0;background:var(--raised);color:var(--muted)}
+    .row-toggle[aria-pressed=true]{color:var(--accent);background:var(--accent-surface);border-color:var(--accent-line)}
+    .panel-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 15px;border-top:1px solid var(--line);color:var(--muted);font-size:.78rem}
+    .panel-foot .icon{color:var(--accent);width:16px;height:16px}
+    .empty{display:grid;place-items:center;min-height:230px;text-align:center;padding:24px;border:1px dashed var(--line);border-radius:12px;background:var(--surface)}
+    .empty h2{font-size:1.1rem;margin-bottom:4px}
+    .empty p{color:var(--muted);font-size:.875rem}
+    dialog{width:min(440px,calc(100% - 32px));margin:auto;padding:20px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+    dialog::backdrop{background:#08080bd4}
+    .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+    .dialog-head h2{font-size:1.2rem}
+    .dialog-description{color:var(--muted);font-size:.9rem;margin-bottom:15px}
+    .form-label{display:block;font-size:.88rem;font-weight:650;margin-bottom:6px}
+    .dialog-field{width:100%;min-height:44px;padding:8px 11px;background:var(--raised);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:1rem}
+    .dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px}
+    .notice{position:fixed;z-index:2;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);display:block;width:max-content;max-width:calc(100% - 28px);padding:9px 14px;border:1px solid var(--accent-line);border-radius:8px;background:var(--accent-surface);color:var(--ink);box-shadow:0 8px 30px #0008;pointer-events:none;font-size:.875rem}
+    .notice:empty{display:none}
+    .tabular{font-variant-numeric:tabular-nums}
+    @media(max-width:1020px){.workspace{grid-template-columns:minmax(0,1fr) 248px;gap:14px}}
+    @media(max-width:850px){.workspace{grid-template-columns:minmax(0,1fr)}.people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}.person+.person{border-top-width:0}.player-bar{gap:10px}}
+    @media(max-width:640px),(max-width:900px) and (hover:none) and (pointer:coarse){
+      .grid-view{grid-template-columns:minmax(0,1fr)}
+    }
+    @media(max-width:520px){
+      .page{padding-top:23px}.header-inner{min-height:64px;gap:8px}.header-actions{gap:6px}.brand{width:100px}.brand-group .demo{display:none}
+      .header-actions .button{padding-inline:8px;gap:4px;font-size:.77rem}.header-actions .icon{width:14px;height:14px}
+      .room-heading{margin-bottom:16px;align-items:start;flex-direction:column;gap:3px}
+      .layout-button{font-size:.78rem;padding-inline:7px;gap:5px}.layout-button .icon{width:14px;height:14px}
+      .mute-all{font-size:.78rem}.video{aspect-ratio:16/10}.player-bar{padding:8px}.player-title{gap:6px}
+      .grid-view .player-controls{margin-left:0}
+      .strip{grid-template-columns:repeat(2,minmax(0,1fr))}.preview-image{aspect-ratio:2}.people{grid-template-columns:minmax(0,1fr)}
+      .person+.person{border-top-width:1px}
+    }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+  </style>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m0-8h6"/></symbol>
+    <symbol id="i-theater" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 13h7v7h-7z"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zm5 4 5 6m0-6-5 6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8"/><circle cx="9" cy="7" r="4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 22h8m-4-4v4m0-8V8m-3 3 3-3 3 3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="m13 4 7 7-4 1-3 5-2 1-5-5 1-2 5-3zm-5 13-4 4"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <a class="skip" href="#room">방 화면으로 건너뛰기</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand-group">
+        <img class="brand" src="../src/assets/hnnshare-logo.webp" alt="HNNShare" width="144" height="46">
+        <span class="demo">UI 시안</span>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="button" id="invite"></button>
+        <button type="button" class="button primary" id="share"></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap page" id="room">
+    <div class="room-heading">
+      <div>
+        <h1>금요일 밤 게임방</h1>
+        <p class="room-meta" id="room-meta"></p>
+      </div>
+    </div>
+    <div class="workspace">
+      <section class="viewer" aria-label="방송 시청">
+        <div class="toolbar">
+          <div class="layout-options" role="group" aria-label="시청 배치" id="layout-options"></div>
+          <button type="button" id="mute-all" class="button mute-all" aria-pressed="false"></button>
+        </div>
+        <div id="viewer-content" class="viewer-content"></div>
+      </section>
+      <aside class="room-panel" aria-labelledby="participants-title">
+        <div class="panel-head">
+          <div class="panel-title">
+            <svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>
+            <h2 id="participants-title">참여자</h2><span id="participant-count" class="tabular"></span>
+          </div>
+          <div class="panel-filters" role="group" aria-label="참여자 필터" id="filters"></div>
+        </div>
+        <ul class="people" id="people"></ul>
+        <p class="panel-foot" id="panel-foot"></p>
+      </aside>
+    </div>
+  </main>
+  <dialog id="invite-dialog" aria-labelledby="invite-title" aria-describedby="invite-description">
+    <div class="dialog-head">
+      <h2 id="invite-title">친구 초대</h2>
+      <form method="dialog"><button type="submit" class="icon-button close-dialog" aria-label="닫기"></button></form>
+    </div>
+    <p class="dialog-description" id="invite-description">초대 화면을 체험할 수 있는 예시 코드입니다.</p>
+    <label class="form-label" for="invite-code">샘플 초대 코드</label>
+    <input class="dialog-field" id="invite-code" value="FRIDAY-04" readonly>
+    <div class="dialog-actions"><button type="button" class="button primary" id="copy-code">코드 복사</button></div>
+    <p class="dialog-description" id="copy-status" role="status"></p>
+  </dialog>
+  <dialog id="share-dialog" aria-labelledby="share-title" aria-describedby="share-description">
+    <div class="dialog-head">
+      <h2 id="share-title">화면 공유</h2>
+      <form method="dialog"><button type="submit" class="icon-button close-dialog" aria-label="닫기"></button></form>
+    </div>
+    <p class="dialog-description" id="share-description">선택한 종류의 샘플 화면을 방에 추가합니다.</p>
+    <form method="dialog" id="share-form">
+      <label class="form-label" for="share-source">공유할 화면</label>
+      <select class="dialog-field" id="share-source">
+        <option value="브라우저 탭">브라우저 탭</option><option value="앱 창">앱 창</option><option value="전체 화면">전체 화면</option>
+      </select>
+      <div class="dialog-actions">
+        <button type="submit" class="button" value="cancel">취소</button>
+        <button type="submit" class="button primary" value="share">공유 시작</button>
+      </div>
+    </form>
+  </dialog>
+  <p class="notice" id="notice" role="status" aria-atomic="true"></p>
+  <script>
+    const find = (id) => document.getElementById(id);
+    const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+    const members = [
+      {id:"haru", name:"하루", scene:0, avatar:["cat","#ffc49c","#f18242"]},
+      {id:"doyun", name:"도윤", scene:1, avatar:["dog","#9ac9fc","#e6efff"]},
+      {id:"moka", name:"모카", scene:2, avatar:["cat","#bba3f2","#262236","#fff8cc"]},
+      {id:"yeoreum", name:"여름", scene:3, avatar:["bunny","#f8acc4","#fff4e4"]},
+      {id:"bambi", name:"밤비", avatar:["cat","#f6d284","#fff6dd"]},
+      {id:"me", name:"명", avatar:["bear","#b2a2fa","#f7f0fb"]}
+    ];
+    const modes = [
+      {id:"focus", label:"집중 보기", icon:"focus"},
+      {id:"grid", label:"모아 보기", icon:"grid"},
+      {id:"theater", label:"극장 모드", icon:"theater"}
+    ];
+    const isSharing = (member) => Number.isInteger(member.scene);
+    const viewing = new Set(members.filter(isSharing).map((member) => member.id));
+    const audio = new Map(members.map((member, index) => [member.id, {volume:index === 0 ? 70 : 45, lastVolume:index === 0 ? 70 : 45, muted:index !== 0, quality:"auto"}]));
+    let mode = "grid";
+    let pinned = "haru";
+    let companion;
+    let filter = "all";
+    let allMuted = false;
+    let fullscreenId;
+    let noticeTimer;
+
+    const person = (id) => members.find((member) => member.id === id);
+    const scene = (member) => `<span class="scene scene-${member.scene}" aria-hidden="true"><img src="broadcast-room-scenes.png" alt="" width="1536" height="1024" draggable="false"></span>`;
+    const liveBadge = '<span class="live-badge"><span class="dot"></span> LIVE</span>';
+    const qualityLabels = {auto:"자동", high:"1080p", medium:"720p", low:"360p"};
+    const sampleScenes = {"브라우저 탭":3, "앱 창":1, "전체 화면":2};
+    const avatarEars = {
+      cat:'<path d="M9 24 8 9Q8 6 12 8L22 15H28L38 8Q41 7 40 10L39 25"/>',
+      bunny:'<ellipse cx="16" cy="14" rx="5" ry="12" transform="rotate(-10 16 14)"/><ellipse cx="32" cy="14" rx="5" ry="12" transform="rotate(10 32 14)"/>',
+      dog:'<path d="M16 15Q3 8 3 30Q7 36 15 26M32 15Q45 8 45 30Q41 36 33 26" fill="#525173"/>',
+      bear:'<circle cx="12" cy="17" r="7"/><circle cx="36" cy="17" r="7"/>'
+    };
+
+    function avatar(member) {
+      const [kind, background, fur, ink = "#31283b"] = member.avatar;
+      return `<svg class="avatar" viewBox="0 0 48 48" aria-hidden="true">
+        <rect width="48" height="48" fill="${background}"/>
+        <g fill="${fur}">${avatarEars[kind]}<ellipse cx="24" cy="29" rx="17" ry="15"/><ellipse cx="24" cy="48" rx="14" ry="8"/></g>
+        ${member.id === "haru" ? '<path d="M19 15l1 5m4-6v6m5-5-1 5" stroke="#c85b2c" stroke-width="2.7" stroke-linecap="round"/>' : ""}
+        ${kind === "bear" || kind === "dog" ? '<ellipse cx="24" cy="34" rx="8" ry="6" fill="#fff4dc"/>' : ""}
+        <g fill="${ink}"><ellipse cx="17.5" cy="28" rx="1.65" ry="2.4"/><ellipse cx="30.5" cy="28" rx="1.65" ry="2.4"/><path d="M22 31q2-1 4 0l-2 2z"/></g>
+        <path d="M20 33q2 3 4 0 2 3 4 0" fill="none" stroke="${ink}" stroke-width="1.3" stroke-linecap="round"/>
+        <g fill="#f8848a" opacity=".7"><ellipse cx="13.5" cy="32" rx="2.7" ry="1.5"/><ellipse cx="34.5" cy="32" rx="2.7" ry="1.5"/></g>
+      </svg>`;
+    }
+
+    function announce(message) {
+      clearTimeout(noticeTimer);
+      find("notice").textContent = message;
+      noticeTimer = setTimeout(() => { find("notice").textContent = ""; }, 2800);
+    }
+
+    function render() {
+      const focused = document.activeElement.dataset.key;
+      const broadcasters = members.filter(isSharing);
+      const selected = broadcasters.filter((member) => viewing.has(member.id));
+      const main = selected.find((member) => member.id === pinned) || selected[0];
+      const rest = selected.filter((member) => member !== main);
+      const secondary = rest.find((member) => member.id === companion) || rest[0];
+      find("room-meta").innerHTML = `<span class="room-live"><span class="dot" aria-hidden="true"></span> 공유 중 ${broadcasters.length}</span><span class="sep" aria-hidden="true">·</span><span>참여자 ${members.length}명</span><span class="sep" aria-hidden="true">·</span><span>샘플 방송</span>`;
+      find("participant-count").textContent = `${members.length}명`;
+      find("layout-options").innerHTML = modes.map((item) => `<button type="button" class="layout-button" data-action="layout" data-id="${item.id}" data-key="layout-${item.id}" aria-pressed="${mode === item.id}">${icon(item.icon)}${item.label}</button>`).join("");
+      find("mute-all").setAttribute("aria-pressed", String(allMuted));
+      find("mute-all").innerHTML = `${icon(allMuted ? "volume" : "mute")}${allMuted ? "전체 음소거 해제" : "전체 음소거"}`;
+      find("filters").innerHTML = [["all", "전체", members.length], ["live", "공유 중", broadcasters.length]].map(([id, label, count]) => `<button type="button" class="filter-button" data-action="filter" data-id="${id}" data-key="filter-${id}" aria-pressed="${id === filter}">${label} ${count}</button>`).join("");
+      find("people").innerHTML = (filter === "live" ? broadcasters : members).map(memberRow).join("");
+      find("panel-foot").innerHTML = `${icon("eye")} ${selected.length}개 화면 선택됨 ${allMuted ? "· 전체 음소거" : ""}`;
+      const viewer = find("viewer-content");
+      viewer.className = `viewer-content ${mode}-view${mode === "grid" && selected.length === 1 ? " single-view" : ""}`;
+      if (!main) {
+        viewer.className = "viewer-content";
+        viewer.innerHTML = '<div class="empty"><div><h2>시청할 방송을 선택하세요</h2><p>참여자 목록에서 공유 중인 화면을 추가할 수 있어요.</p></div></div>';
+      } else if (mode === "grid") {
+        viewer.innerHTML = selected.map((member) => player(member, member === main)).join("");
+      } else if (mode === "theater") {
+        viewer.innerHTML = player(main, true, secondary, rest.length);
+      } else {
+        viewer.innerHTML = player(main, true) + (rest.length ? `<div class="strip" role="group" aria-label="다른 방송 화면">${rest.map(preview).join("")}</div>` : "");
+      }
+      const sharing = isSharing(person("me"));
+      const shareButton = find("share");
+      shareButton.className = `button ${sharing ? "stop" : "primary"}`;
+      shareButton.innerHTML = `${icon(sharing ? "stop" : "share")}${sharing ? "공유 중지" : "화면 공유"}`;
+      if (focused) {
+        const nextFocus = document.querySelector(`[data-key="${focused}"]`);
+        if (nextFocus) nextFocus.focus({preventScroll:true});
+        else if (focused.startsWith("pin-")) viewer.querySelector(".player-title strong")?.focus({preventScroll:true});
+      }
+    }
+
+    function memberRow(member) {
+      const watching = viewing.has(member.id);
+      const sharing = isSharing(member);
+      return `<li class="person">${avatar(member)}
+        <div class="person-labels">
+          <div class="person-name">${member.name}${member.id === "me" ? " (나)" : ""}${sharing ? "<small>공유 중</small>" : ""}</div>
+        </div>
+        ${sharing ? `<button type="button" class="row-toggle" data-action="watch" data-id="${member.id}" data-key="watch-${member.id}" aria-label="${member.name} 화면 시청" aria-pressed="${watching}">${icon(watching ? "eye" : "plus")}</button>` : ""}
+      </li>`;
+    }
+
+    function player(member, primary, secondary, alternateCount = 0) {
+      const settings = audio.get(member.id);
+      const silent = allMuted || settings.muted || settings.volume === 0;
+      const pip = secondary ? `<button type="button" class="pip" data-action="pin" data-id="${secondary.id}" data-key="pin-${secondary.id}" aria-label="${secondary.name} 화면을 주 화면으로">${scene(secondary)}<span class="pip-profile">${avatar(secondary)}${secondary.name}</span></button>` : "";
+      return `<article class="player${fullscreenId === member.id ? " fullscreen-target" : ""}" aria-label="${member.name} 방송">
+        <div class="video">${scene(member)}
+          <div class="video-top">${liveBadge}${primary ? `<span class="main-badge">${icon("pin")} 주 화면</span>` : ""}</div>
+          ${pip}
+        </div>
+        <div class="player-bar">
+          <div class="player-title">${avatar(member)}<strong tabindex="-1">${member.name}</strong></div>
+          <div class="player-controls">
+            <div class="audio-controls">
+              <button type="button" class="icon-button" data-action="mute" data-id="${member.id}" data-key="mute-${member.id}" aria-label="${member.name} 화면 음소거" aria-pressed="${silent}">${icon(silent ? "mute" : "volume")}</button>
+              <input class="volume" type="range" min="0" max="100" value="${settings.volume}" data-volume="${member.id}" aria-label="${member.name} 화면 음량">
+            </div>
+            <select class="quality" data-quality="${member.id}" data-key="quality-${member.id}" aria-label="${member.name} 화면 화질">${Object.entries(qualityLabels).map(([id, label]) => `<option value="${id}" ${settings.quality === id ? "selected" : ""}>${label}</option>`).join("")}</select>
+            ${mode === "grid" && viewing.size > 1 ? `<button type="button" class="icon-button" data-action="pin" data-id="${member.id}" data-key="pin-${member.id}" aria-label="${member.name} 주 화면 고정" aria-pressed="${primary}">${icon("pin")}</button>` : ""}
+            <button type="button" class="icon-button" data-action="fullscreen" data-id="${member.id}" data-key="fullscreen-${member.id}" aria-label="${fullscreenId ? "전체화면 나가기" : member.name + " 화면 전체화면"}">${icon("full")}</button>
+          </div>
+        </div>
+        ${secondary ? `<div class="theater-switch"><span>작은 화면 · ${secondary.name}</span>${alternateCount > 1 ? `<button type="button" class="button" data-action="cycle" data-key="cycle">작은 화면 바꾸기 ${icon("arrow")}</button>` : ""}</div>` : ""}
+      </article>`;
+    }
+
+    function preview(member) {
+      return `<button type="button" class="preview" data-action="pin" data-id="${member.id}" data-key="pin-${member.id}" aria-label="${member.name} 화면을 주 화면으로">
+        <span class="preview-image">${scene(member)}${liveBadge}</span>
+        <span class="preview-footer">${avatar(member)}<span class="preview-name">${member.name}</span>${icon("arrow")}</span>
+      </button>`;
+    }
+
+    const actions = {
+      layout(id) { mode = id; announce(`${modes.find((item) => item.id === id).label}로 전환했어요.`); },
+      filter(id) { filter = id; },
+      watch(id) {
+        const wasWatching = viewing.delete(id);
+        if (wasWatching && pinned === id) pinned = undefined;
+        if (!wasWatching) viewing.add(id);
+        announce(`${person(id).name} 화면 ${wasWatching ? "시청을 종료했어요." : "시청을 시작했어요."}`);
+      },
+      pin(id) {
+        pinned = id;
+        if (fullscreenId && mode === "theater") fullscreenId = id;
+        announce(`${person(id).name} 화면을 주 화면으로 전환했어요.`);
+      },
+      mute(id) {
+        if (allMuted) {
+          announce("개별 음소거를 바꾸려면 전체 음소거를 해제하세요.");
+          return;
+        }
+        const settings = audio.get(id);
+        settings.muted = !(settings.muted || settings.volume === 0);
+        if (!settings.muted && settings.volume === 0) settings.volume = settings.lastVolume;
+        announce(`${person(id).name} 화면 음소거 ${settings.muted ? "켜짐" : "해제"}`);
+      },
+      cycle() {
+        const selected = members.filter((member) => viewing.has(member.id));
+        const main = selected.find((member) => member.id === pinned) || selected[0];
+        const rest = selected.filter((member) => member !== main);
+        const currentIndex = Math.max(0, rest.findIndex((member) => member.id === companion));
+        companion = rest[(currentIndex + 1) % rest.length].id;
+        announce(`작은 화면을 ${person(companion).name} 방송으로 바꿨어요.`);
+      }
+    };
+
+    find("room").addEventListener("click", async (event) => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const {action, id} = button.dataset;
+      if (action === "fullscreen") {
+        try {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else {
+            fullscreenId = id;
+            await find("viewer-content").requestFullscreen();
+          }
+        } catch {
+          fullscreenId = undefined;
+          announce("이 브라우저에서 전체화면을 열 수 없어요.");
+        }
+        return;
+      }
+      actions[action](id);
+      render();
+    });
+    find("viewer-content").addEventListener("input", (event) => {
+      const id = event.target.dataset.volume;
+      if (!id) return;
+      const settings = audio.get(id);
+      settings.volume = Number(event.target.value);
+      if (settings.volume > 0) settings.lastVolume = settings.volume;
+      const silent = allMuted || settings.muted || settings.volume === 0;
+      const muteButton = event.target.parentElement.querySelector("button");
+      muteButton.setAttribute("aria-pressed", String(silent));
+      muteButton.innerHTML = icon(silent ? "mute" : "volume");
+    });
+    find("viewer-content").addEventListener("change", (event) => {
+      const id = event.target.dataset.quality;
+      if (!id) return;
+      audio.get(id).quality = event.target.value;
+      announce(`${person(id).name} 화면 화질을 ${qualityLabels[event.target.value]}로 변경했어요.`);
+      render();
+    });
+    find("mute-all").addEventListener("click", () => {
+      allMuted = !allMuted;
+      announce(allMuted ? "모든 화면을 음소거했어요." : "전체 음소거를 해제했어요.");
+      render();
+    });
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement) fullscreenId = undefined;
+      render();
+    });
+    find("invite").innerHTML = icon("link") + "초대하기";
+    document.querySelectorAll(".close-dialog").forEach((button) => { button.innerHTML = icon("close"); });
+    find("invite").addEventListener("click", () => {
+      find("copy-status").textContent = "";
+      find("invite-dialog").showModal();
+    });
+    find("copy-code").addEventListener("click", async () => {
+      const field = find("invite-code");
+      try {
+        await navigator.clipboard.writeText(field.value);
+        find("copy-status").textContent = "샘플 코드를 복사했어요.";
+      } catch {
+        field.focus();
+        field.select();
+        find("copy-status").textContent = "선택된 코드를 복사하세요.";
+      }
+    });
+    find("share").addEventListener("click", () => {
+      const local = person("me");
+      if (!isSharing(local)) {
+        find("share-dialog").showModal();
+        return;
+      }
+      delete local.scene;
+      viewing.delete(local.id);
+      if (pinned === local.id) pinned = undefined;
+      announce("샘플 화면 공유를 중지했어요.");
+      render();
+    });
+    find("share-form").addEventListener("submit", (event) => {
+      if (event.submitter?.value !== "share") return;
+      const local = person("me");
+      local.scene = sampleScenes[find("share-source").value];
+      viewing.add(local.id);
+      announce("내 샘플 화면을 공유했어요.");
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

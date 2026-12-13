@@ -16,7 +16,8 @@
     "test:room": "node tests/room.mjs",
     "test:invites": "node tests/invites.mjs",
     "test:multiview": "node tests/multiview.mjs",
-    "test:quality": "node tests/quality.mjs"
+    "test:quality": "node tests/quality.mjs",
+    "test:diagnostics": "node tests/diagnostics-browser.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",

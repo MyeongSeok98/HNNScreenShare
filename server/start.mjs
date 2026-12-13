@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { RoomServiceClient } from 'livekit-server-sdk'
 import { createApp } from './app.mjs'
+import { startDiagnosticsRuntime } from './diagnostics-runtime.mjs'
 
 const exe = fileURLToPath(new URL('../.runtime/livekit-server.exe', import.meta.url))
 if (!existsSync(exe)) throw Error('먼저 npm run setup을 실행하세요.')
@@ -16,9 +17,10 @@ function port(name, fallback) {
   return n
 }
 const webPort = port('SIDEBY_PORT', 5173)
+const adminPort = port('SIDEBY_ADMIN_PORT', 5182)
 const rtcPort = port('SIDEBY_LIVEKIT_PORT', 7880)
 const udpPort = port('SIDEBY_UDP_PORT', 7882)
-if (new Set([webPort, rtcPort, udpPort]).size !== 3) throw Error('HNNShare ports must be distinct')
+if (new Set([webPort, adminPort, rtcPort, udpPort]).size !== 4) throw Error('HNNShare ports must be distinct')
 const signalOrigin = 'http://127.0.0.1:' + rtcPort
 const signalUrl = 'ws://127.0.0.1:' + rtcPort
 const idleSeconds = Number(process.env.SIDEBY_ROOM_TTL_SECONDS ?? 600)
@@ -42,13 +44,14 @@ keys:
 `
 const sfu = spawn(exe, [], { windowsHide: true, stdio: 'inherit',
   env: { ...process.env, LIVEKIT_CONFIG: config } })
-let http, closing = false
+let http, diagnosticsRuntime, closing = false
 function shutdown(code) {
   if (closing) return
   closing = true
   process.exitCode = code
   http?.close()
   http?.closeAllConnections()
+  diagnosticsRuntime?.close()
   sfu.kill()
 }
 sfu.on('error', err => { console.error(err.message); shutdown(1) })
@@ -60,7 +63,8 @@ for (let i=0; i<80 && !closing; i++) {
   await delay(150)
   const res = await fetch(signalOrigin + '/', {signal: AbortSignal.timeout(500)}).catch(()=>null)
   if (res?.ok && !closing) {
-    http = createApp({key,secret,roomService,signalUrl,idleSeconds}).listen(webPort, '127.0.0.1', () =>
+    diagnosticsRuntime = startDiagnosticsRuntime({ secret, port: adminPort, databasePath: ':memory:' })
+    http = createApp({key,secret,roomService,signalUrl,idleSeconds,diagnostics:diagnosticsRuntime.diagnostics}).listen(webPort, '127.0.0.1', () =>
       console.log('HNNShare   http://127.0.0.1:' + webPort + '   (Ctrl+C 종료)'))
     http.on('error', err => { console.error(err.message); shutdown(1) })
     break

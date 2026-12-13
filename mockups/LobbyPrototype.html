@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HNNShare · 로비 프로토타입</title>
+  <link rel="preload" href="lobby-join-character.png" as="image">
+  <link rel="preload" href="lobby-create-character.png" as="image">
+  <style>
+    @font-face {
+      font-family: Pretendard;
+      src: url("../public/pretendard.woff2") format("woff2");
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    :root {
+      color-scheme: dark;
+      --bg: #17131d; --header: #1d1724; --panel: #241c2b; --raised: #302537;
+      --border: #514157; --text: #f2e8ef; --muted: #bdb0c3;
+      --primary: #e8b4cc; --primary-text: #29192b;
+      --accent: #c1aede; --selected: #3c2c49; --online: #aecfc0; --live: #f09aaa;
+      --header-height: 72px;
+      color: var(--text); background: var(--bg);
+      font: 16px/1.5 Pretendard, "Malgun Gothic", system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    h1, h2, p { margin: 0; }
+    a, button, input { font: inherit; color: inherit; }
+    a, button { touch-action: manipulation; }
+    a { text-decoration: none; }
+    button { cursor: pointer; }
+    :is(a, button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    [hidden] { display: none !important; }
+    .icon {
+      flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor;
+      stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+    .site-header { background: var(--header); border-bottom: 1px solid var(--border); }
+    .header-inner {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      max-width: 1440px; min-height: var(--header-height); margin-inline: auto; padding-inline: clamp(18px, 3.4vw, 48px);
+    }
+    .brand { display: inline-flex; align-items: center; min-height: 44px; border-radius: 5px; }
+    .brand img { display: block; width: 142px; height: auto; }
+    .shell {
+      display: grid; grid-template-columns: 1fr; align-items: center; gap: 36px;
+      width: min(100%, 1248px); min-height: calc(100dvh - var(--header-height) - 1px);
+      margin-inline: auto; padding: clamp(28px, 5vw, 72px) clamp(18px, 4.2vw, 58px);
+    }
+    .flow { min-width: 0; }
+    .view { min-width: 0; }
+    h1 {
+      font-size: clamp(2rem, 4.65vw, 4.35rem); line-height: 1.07;
+      font-weight: 780; letter-spacing: -.06em; overflow-wrap: anywhere;
+    }
+    h1[tabindex="-1"]:focus { outline: none; }
+    .button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+      min-height: 48px; padding: 8px 15px; border: 1px solid var(--border);
+      border-radius: 9px; background: var(--raised); color: var(--text);
+      font-size: .93rem; font-weight: 680; white-space: nowrap;
+      transition: background-color 140ms, border-color 140ms;
+    }
+    .button:hover { background: var(--selected); }
+    .button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+    .button.primary:hover { background: color-mix(in srgb, var(--primary), var(--text) 26%); }
+    .shell[data-page="home"] {
+      grid-template-columns: minmax(0, 1fr); width: min(100%, 1000px);
+      min-height: calc(100dvh - var(--header-height) - 1px);
+    }
+    .shell[data-page="home"] .art { display: none; }
+    .home-actions {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: min(100%, 720px); margin-inline: auto;
+      gap: clamp(12px, 2vw, 22px);
+    }
+    .home-actions .home-card {
+      display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-content: stretch; align-items: stretch;
+      min-width: 0; min-height: 0; aspect-ratio: 3 / 4; padding: clamp(16px, 2.25vw, 29px);
+      gap: 15px; border-radius: 17px;
+    }
+    .home-visual { display: grid; place-items: center; min-height: 0; }
+    .character {
+      display: block; width: 100%; height: 100%; max-height: 280px;
+      min-height: 0; object-fit: contain;
+    }
+    .home-card-label {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; min-width: 0; font-size: clamp(1.5rem, 3vw, 2.25rem);
+      line-height: 1.16; font-weight: 780; letter-spacing: -.045em;
+    }
+    .home-card-label .icon { width: 23px; height: 23px; }
+    .button.secondary { color: var(--accent); background: var(--panel); }
+    .button.secondary:hover { background: var(--selected); }
+    .button:disabled { opacity: .65; cursor: default; }
+    .profile-trigger {
+      gap: 8px; min-height: 44px; min-width: 0; max-width: min(48vw, 265px);
+      padding: 4px 10px 4px 5px; background: var(--panel);
+    }
+    .profile-trigger .profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .profile-trigger > .icon { width: 15px; height: 15px; color: var(--accent); }
+    .avatar {
+      display: grid; flex: none; place-items: center; width: 34px; aspect-ratio: 1;
+      overflow: hidden; border: 1px solid var(--border); border-radius: 50%;
+      background: var(--selected); color: var(--accent);
+    }
+    .avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .avatar .default-avatar { transform: scale(1.14); }
+    .back {
+      display: inline-flex; min-height: 44px; align-items: center; gap: 7px;
+      color: var(--muted); border-radius: 6px; margin-bottom: 12px; font-size: .9rem; font-weight: 650;
+    }
+    .back:hover { color: var(--text); }
+    .back .icon { width: 16px; height: 16px; }
+    .subheading { font-size: clamp(2rem, 3.7vw, 3.05rem); }
+    .form-panel, .directory {
+      margin-top: 24px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    }
+    .form-panel { padding: 18px; }
+    .field + .field { margin-top: 14px; }
+    .room-to-join { margin-top: 7px; color: var(--muted); overflow-wrap: anywhere; }
+    .form-label { display: block; margin-bottom: 7px; font-size: .93rem; font-weight: 700; }
+    .text-input {
+      display: block; width: 100%; min-height: 48px; padding: 8px 12px;
+      border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 1rem;
+    }
+    .text-input::placeholder { color: var(--muted); }
+    .text-input[aria-invalid="true"] { border-color: var(--live); }
+    .form-error { min-height: 0; margin-top: 6px; font-size: .87rem; color: var(--live); }
+    .form-error:empty { display: none; }
+    .form-panel .button { width: 100%; margin-top: 14px; }
+    .profile-dialog {
+      width: min(100% - 32px, 420px); max-height: calc(100dvh - 28px); margin: auto;
+      padding: 20px; overflow: auto; border: 1px solid var(--border); border-radius: 14px;
+      background: var(--panel); color: var(--text);
+    }
+    .profile-dialog::backdrop { background: #100b16cc; }
+    .profile-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .profile-dialog-heading h2 { font-size: 1.35rem; letter-spacing: -.035em; }
+    .profile-close { min-height: 44px; width: 44px; padding: 0; }
+    .profile-photo { display: flex; align-items: center; gap: 12px; margin: 18px 0 20px; }
+    .profile-photo .avatar { width: 66px; }
+    .photo-actions, .profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .photo-actions .button { min-height: 44px; padding-inline: 10px; font-size: .84rem; }
+    .field-help { margin-top: 5px; color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+    .profile-actions { justify-content: flex-end; margin-top: 20px; }
+    .crop-dialog { width: min(100% - 32px, 470px); }
+    .crop-description { color: var(--muted); font-size: .9rem; margin: 4px 0 13px; }
+    .crop-stage { position: relative; }
+    .crop-stage canvas {
+      display: block; width: 100%; height: auto; border-radius: 8px;
+      background: repeating-conic-gradient(var(--raised) 0% 25%, var(--panel) 0% 50%) 0 0 / 20px 20px;
+      box-shadow: inset 0 0 0 1px var(--border);
+      cursor: grab; touch-action: none; user-select: none;
+    }
+    .crop-stage canvas:active { cursor: grabbing; }
+    .crop-stage canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .crop-size {
+      position: absolute; right: 7px; bottom: 6px; pointer-events: none;
+      padding: 2px 6px; border-radius: 5px; background: var(--header); font-size: .76rem;
+    }
+    .crop-zoom {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) 43px;
+      align-items: center; gap: 10px; margin-top: 10px; color: var(--muted); font-size: .87rem;
+    }
+    .crop-zoom input { width: 100%; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); }
+    .crop-zoom output { text-align: right; font-variant-numeric: tabular-nums; }
+    .crop-movement { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .crop-movement .button { min-height: 44px; width: 44px; padding: 0; }
+    .crop-dialog .profile-actions { margin-top: 13px; }
+    .room-count {
+      display: inline-flex; align-items: center; gap: 7px; margin-top: 10px;
+      color: var(--online); font-size: .91rem; font-weight: 650;
+    }
+    .room-count::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .room-list { list-style: none; margin: 0; padding: 5px 12px; }
+    .room-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 2px; }
+    .room-row + .room-row { border-top: 1px solid color-mix(in srgb, var(--panel), var(--border) 65%); }
+    .room-icon {
+      display: grid; flex: none; place-items: center; width: 43px; height: 43px;
+      border: 1px solid var(--border); border-radius: 9px; background: var(--selected); color: var(--accent);
+    }
+    .room-info { flex: 1; min-width: 0; }
+    .room-name { font-size: 1rem; line-height: 1.3; font-weight: 720; overflow-wrap: anywhere; }
+    .room-meta {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
+      margin-top: 5px; color: var(--muted); font-size: .78rem;
+    }
+    .room-meta .icon { width: 14px; height: 14px; }
+    .room-meta .broadcasting { color: var(--online); }
+    .room-private { display: inline-flex; align-items: center; gap: 4px; }
+    .room-row .button { min-height: 44px; padding-inline: 11px; }
+    .room-row .button .icon { width: 15px; height: 15px; }
+    .empty { padding: 20px; color: var(--muted); }
+    .joined-panel { margin-top: 19px; border-left: 2px solid var(--online); padding: 6px 0 6px 14px; }
+    .joined-panel p { color: var(--muted); }
+    .joined-panel p:first-child { color: var(--online); font-weight: 700; }
+    .joined-panel .alias { color: var(--text); }
+    .invite-panel { display: grid; gap: 8px; margin-top: 18px; }
+    .invite-panel .form-label, .invite-panel .field-help { margin: 0; }
+    .invite-panel .text-input { min-width: 0; padding-inline: 9px; }
+    .invite-panel .button { justify-self: start; }
+    .invite-feedback:empty { display: none; }
+    .directory-notice { margin-top: 12px; color: var(--live); font-size: .9rem; }
+    .directory-notice:empty { display: none; }
+    .joined-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 24px; }
+
+    .art { min-width: 0; margin: 0; }
+    .art-frame {
+      position: relative; isolation: isolate; display: grid; gap: 7px;
+      grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr));
+      aspect-ratio: 1.27; padding: 8px; border: 1px solid var(--border); border-radius: 16px;
+      background: var(--header); box-shadow: 0 22px 65px #0c08128a;
+    }
+    .art-frame::before {
+      position: absolute; inset: 8% -3% -6% 6%; z-index: -1; content: "";
+      background: radial-gradient(ellipse at 60% 20%, #c1aede32, transparent 72%);
+      filter: blur(21px); pointer-events: none;
+    }
+    .sample-image { position: relative; overflow: hidden; display: block; border-radius: 8px; background: var(--raised); }
+    .sample-image::after {
+      position: absolute; content: ""; inset: 0; pointer-events: none;
+      background: linear-gradient(160deg, #25193238, transparent 63%, #22172c33);
+    }
+    .sample-image img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+      display: block;
+    }
+    .sample-main { grid-row: 1 / -1; }
+    .art-frame[data-gallery="characters"] .sample-main img { object-position: 50% 60%; }
+    .art-frame[data-gallery="characters"] .sample-top img {
+      object-position: 44% center; transform: scale(1.22); transform-origin: center 56%;
+    }
+    .art-frame[data-gallery="characters"] .sample-bottom img { object-position: 36% center; }
+    .art-frame[data-gallery="scenes"] img { width: 200%; height: 200%; transform: scale(1.018); }
+    .art-frame[data-gallery="scenes"] .sample-main img { transform-origin: 25% 25%; }
+    .art-frame[data-gallery="scenes"] .sample-top img { top: -100%; left: -100%; transform-origin: 75% 75%; }
+    .art-frame[data-gallery="scenes"] .sample-bottom img { top: -100%; transform-origin: 25% 75%; }
+
+    @media (min-width: 760px) {
+      .shell { grid-template-columns: minmax(0, .98fr) minmax(0, 1.02fr); gap: clamp(28px, 5.9vw, 82px); }
+    }
+    @media (max-width: 759px) {
+      .shell { width: min(100%, 570px); min-height: auto; align-items: start; }
+      .shell:not([data-page="home"]) .art { display: none; }
+      .art-frame { aspect-ratio: 1.6; }
+    }
+    @media (max-width: 620px) {
+      .shell[data-page="home"] { width: min(100%, 460px); align-items: center; }
+      .home-actions { width: min(100%, 260px); grid-template-columns: minmax(0, 1fr); }
+      .home-actions .home-card { gap: 10px; }
+    }
+    @media (max-width: 420px) {
+      :root { --header-height: 62px; }
+      .brand img { width: 119px; }
+      .room-icon { width: 35px; height: 35px; }
+      .room-row { gap: 8px; }
+      .room-row .button { padding-inline: 8px; font-size: .85rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="arrow-left" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 22h8m-4-4v4"/></symbol>
+    <symbol id="screen-plus" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 22h8m-4-4v4m-3-11h6m-3-3v6"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8"/><circle cx="9" cy="7" r="4"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="m15 6 3 3m-9 11H4v-5L16 3l5 5Zm6 0h6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/></symbol>
+  </svg>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#home" aria-label="HNNShare 홈">
+        <img src="../src/assets/hnnshare-logo.webp" alt="" width="142" height="46">
+      </a>
+      <button class="button profile-trigger" id="edit-profile" type="button" aria-haspopup="dialog" aria-controls="profile-dialog">
+        <span class="avatar" aria-hidden="true">
+          <img class="default-avatar" id="profile-avatar" src="lobby-default-profile.png" alt="">
+        </span>
+        <span class="profile-name" id="profile-name"></span>
+        <svg class="icon" aria-hidden="true"><use href="#edit"/></svg>
+      </button>
+    </div>
+  </header>
+  <main class="shell" id="shell" data-page="home">
+    <div class="flow">
+      <section id="home" class="view" aria-labelledby="home-title">
+        <h1 id="home-title" class="sr-only" tabindex="-1">HNNShare</h1>
+        <div class="home-actions">
+          <a class="button primary home-card" href="#create">
+            <span class="home-visual">
+              <img class="character" src="lobby-join-character.png" alt="" width="1254" height="1254" draggable="false">
+            </span>
+            <span class="home-card-label">
+              방 만들기<svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg>
+            </span>
+          </a>
+          <a class="button secondary home-card" href="#rooms">
+            <span class="home-visual">
+              <img class="character" src="lobby-create-character.png" alt="" width="1398" height="1125" draggable="false">
+            </span>
+            <span class="home-card-label">
+              방 들어가기<svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg>
+            </span>
+          </a>
+        </div>
+      </section>
+      <section id="create" class="view" aria-labelledby="create-title" hidden>
+        <a class="back" href="#home"><svg class="icon" aria-hidden="true"><use href="#arrow-left"/></svg>처음으로</a>
+        <h1 class="subheading" id="create-title" tabindex="-1">방 만들기</h1>
+        <form class="form-panel" id="create-form" novalidate>
+          <div class="field">
+            <label class="form-label" for="room-name">방 제목</label>
+            <input class="text-input" id="room-name" name="title" maxlength="40" required autocomplete="off"
+              placeholder="금요일 밤 게임방" aria-describedby="room-name-error">
+            <p class="form-error" id="room-name-error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label class="form-label" for="room-password">방 비밀번호</label>
+            <input class="text-input" id="room-password" type="password" maxlength="64" required autocomplete="new-password"
+              aria-describedby="room-password-help room-password-error">
+            <p class="field-help" id="room-password-help">방 목록에서 들어올 때 사용해요. 초대 링크로는 바로 입장할 수 있어요.</p>
+            <p class="form-error" id="room-password-error" role="alert"></p>
+          </div>
+          <p class="form-error" id="create-room-error" role="alert"></p>
+          <button class="button primary" type="submit">
+            <svg class="icon" aria-hidden="true"><use href="#screen-plus"/></svg>방 만들기
+          </button>
+        </form>
+      </section>
+      <section id="rooms" class="view" aria-labelledby="rooms-title" hidden>
+        <a class="back" href="#home"><svg class="icon" aria-hidden="true"><use href="#arrow-left"/></svg>처음으로</a>
+        <h1 class="subheading" id="rooms-title" tabindex="-1">열린 방</h1>
+        <p class="room-count" id="room-count" aria-live="polite"></p>
+        <p class="directory-notice" id="directory-notice" role="status"></p>
+        <div class="directory">
+          <ul class="room-list" id="room-list"></ul>
+          <p class="empty" id="rooms-empty" hidden>아직 열린 방이 없어요.</p>
+        </div>
+      </section>
+      <section id="join" class="view" aria-labelledby="join-title" hidden>
+        <a class="back" href="#rooms"><svg class="icon" aria-hidden="true"><use href="#arrow-left"/></svg>열린 방 목록</a>
+        <h1 class="subheading" id="join-title" tabindex="-1">방 들어가기</h1>
+        <p class="room-to-join" id="join-room-name"></p>
+        <form class="form-panel" id="join-form" novalidate>
+          <label class="form-label" for="join-password">방 비밀번호</label>
+          <input class="text-input" id="join-password" type="password" maxlength="64" required autocomplete="current-password"
+            aria-describedby="join-password-hint join-password-error">
+          <p class="field-help" id="join-password-hint" hidden>샘플 방 비밀번호는 1234예요.</p>
+          <p class="form-error" id="join-password-error" role="alert"></p>
+          <button class="button primary" type="submit">
+            입장<svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg>
+          </button>
+        </form>
+      </section>
+      <section id="joined" class="view" aria-labelledby="joined-title" hidden>
+        <h1 class="subheading" id="joined-title" tabindex="-1"></h1>
+        <div class="joined-panel" role="status">
+          <p id="joined-status">방에 들어왔어요.</p>
+          <p>이 방에서는 <strong class="alias" id="guest-name"></strong>로 표시돼요.</p>
+        </div>
+        <div class="form-panel invite-panel">
+          <label class="form-label" for="room-invite-link">초대 링크</label>
+          <input class="text-input" id="room-invite-link" readonly aria-describedby="room-invite-help">
+          <p class="field-help" id="room-invite-help">이 링크를 열면 비밀번호 입력 없이 입장할 수 있어요.</p>
+          <button class="button secondary" id="copy-room-invite" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#link"/></svg>초대 링크 복사
+          </button>
+          <p class="field-help invite-feedback" id="invite-feedback" role="status"></p>
+        </div>
+        <div class="joined-actions">
+          <a class="button secondary" id="leave-demo-room" href="#rooms">방 나가기</a>
+        </div>
+      </section>
+    </div>
+    <figure class="art" aria-hidden="true">
+      <div class="art-frame" id="lobby-art">
+        <span class="sample-image sample-main"><img alt="" loading="lazy" draggable="false"></span>
+        <span class="sample-image sample-top"><img alt="" loading="lazy" draggable="false"></span>
+        <span class="sample-image sample-bottom"><img alt="" loading="lazy" draggable="false"></span>
+      </div>
+    </figure>
+  </main>
+  <dialog class="profile-dialog" id="profile-dialog" aria-labelledby="profile-dialog-title">
+    <div class="profile-dialog-heading">
+      <h2 id="profile-dialog-title">프로필 수정</h2>
+      <button class="button profile-close" id="close-profile" type="button" aria-label="닫기">
+        <svg class="icon" aria-hidden="true"><use href="#close"/></svg>
+      </button>
+    </div>
+    <form id="profile-form" novalidate>
+      <div class="profile-photo">
+        <span class="avatar" aria-hidden="true">
+          <img class="default-avatar" id="profile-preview" src="lobby-default-profile.png" alt="">
+        </span>
+        <div>
+          <div class="photo-actions" role="group" aria-label="프로필 사진">
+            <button class="button secondary" id="choose-photo" type="button" aria-describedby="photo-help">사진 변경</button>
+            <button class="button secondary" id="reset-photo" type="button" hidden>기본 이미지</button>
+          </div>
+          <input id="profile-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <p class="field-help" id="photo-help">JPG, PNG, WebP · 최대 2MB</p>
+          <p class="form-error" role="alert" id="photo-error"></p>
+        </div>
+      </div>
+      <label class="form-label" for="profile-nickname">닉네임</label>
+      <input class="text-input" id="profile-nickname" maxlength="24" autocomplete="nickname" required aria-describedby="nickname-error">
+      <p class="form-error" id="nickname-error" role="alert"></p>
+      <p class="form-error" id="profile-save-error" role="alert"></p>
+      <div class="profile-actions">
+        <button class="button secondary" id="cancel-profile" type="button">취소</button>
+        <button class="button primary" id="save-profile" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="profile-dialog crop-dialog" id="crop-dialog" aria-labelledby="crop-title" aria-describedby="crop-description">
+    <div class="profile-dialog-heading">
+      <h2 id="crop-title">프로필 사진 자르기</h2>
+      <button class="button profile-close" id="close-crop" type="button" aria-label="닫기">
+        <svg class="icon" aria-hidden="true"><use href="#close"/></svg>
+      </button>
+    </div>
+    <p class="crop-description" id="crop-description">사진을 확대하거나 움직여 정사각형 안에 맞추세요.</p>
+    <div class="crop-stage">
+      <canvas id="crop-canvas" width="420" height="344" tabindex="0" aria-label="사진 위치 미리보기. 방향키로 사진 이동"></canvas>
+      <span class="crop-size">320 × 320 px</span>
+    </div>
+    <div class="crop-zoom">
+      <label for="crop-scale">확대</label>
+      <input id="crop-scale" type="range" min="100" max="300" value="100">
+      <output id="crop-scale-value" for="crop-scale">100%</output>
+    </div>
+    <div class="crop-movement" role="group" aria-label="사진 이동">
+      <button class="button secondary" type="button" data-pan="ArrowLeft" aria-label="사진 왼쪽으로 이동"><svg class="icon" aria-hidden="true"><use href="#arrow-left"/></svg></button>
+      <button class="button secondary" type="button" data-pan="ArrowUp" aria-label="사진 위로 이동"><svg class="icon" aria-hidden="true" style="transform:rotate(-90deg)"><use href="#arrow-right"/></svg></button>
+      <button class="button secondary" type="button" data-pan="ArrowDown" aria-label="사진 아래로 이동"><svg class="icon" aria-hidden="true" style="transform:rotate(90deg)"><use href="#arrow-right"/></svg></button>
+      <button class="button secondary" type="button" data-pan="ArrowRight" aria-label="사진 오른쪽으로 이동"><svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg></button>
+    </div>
+    <div class="profile-actions">
+      <button class="button secondary" id="cancel-crop" type="button">취소</button>
+      <button class="button primary" id="apply-crop" type="button">이대로 자르기</button>
+    </div>
+  </dialog>
+  <template id="room-row">
+    <li class="room-row">
+      <span class="room-icon"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg></span>
+      <div class="room-info">
+        <h2 class="room-name"></h2>
+        <p class="room-meta">
+          <svg class="icon" aria-hidden="true"><use href="#users"/></svg>
+          <span data-count="people"></span><span aria-hidden="true">·</span>
+          <span class="broadcasting" data-count="live"></span>
+          <span class="room-private"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg>비밀번호 필요</span>
+        </p>
+      </div>
+      <a class="button secondary">입장<svg class="icon" aria-hidden="true"><use href="#arrow-right"/></svg></a>
+    </li>
+  </template>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const sampleRooms = [
+      {id:"friday", invite:"demo-friday", title:"금요일 밤 게임방", people:6, live:4, sample:true},
+      {id:"studio", invite:"demo-studio", title:"작업실 라디오", people:3, live:1, sample:true},
+      {id:"drawing", invite:"demo-drawing", title:"같이 그려요", people:2, live:1, sample:true}
+    ];
+    const views = ["home", "create", "rooms", "join", "joined"];
+    const lobbyArtwork = ["lobby-art-fubuki.jpg", "lobby-art-okayu.png", "lobby-art-korone.png"];
+    const roomStoragePrefix = "hnnshare-lobby-demo-room:";
+    const profileKey = "hnnshare-lobby-profile";
+    const defaultPhoto = "lobby-default-profile.png";
+    const photoType = /^image\/(jpeg|png|webp)$/;
+    const storedPhotoType = /^data:image\/(jpeg|png|webp);base64,/;
+    let profile = loadProfile();
+    let createdRoomId;
+    let admittedRoomId;
+    let joiningRoom;
+
+    function loadProfile() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(profileKey));
+        if (typeof saved?.name === "string" && saved.name.trim() && saved.name.length <= 24) {
+          return {name:saved.name, photo:storedPhotoType.test(saved.photo) ? saved.photo : ""};
+        }
+      } catch {}
+      return {name:"게스트 " + Math.floor(1000 + Math.random()*9000), photo:""};
+    }
+
+    function showPhoto(id, source) {
+      const image = byId(id);
+      image.classList.toggle("default-avatar", !source);
+      image.src = source || defaultPhoto;
+    }
+
+    function renderProfile() {
+      byId("profile-name").textContent = profile.name;
+      byId("edit-profile").setAttribute("aria-label", `${profile.name} 프로필 수정`);
+      byId("guest-name").textContent = profile.name;
+      showPhoto("profile-avatar", profile.photo);
+    }
+
+    function allRooms() {
+      const stored = [];
+      try {
+        for (let index = 0; index < localStorage.length; index++) {
+          const key = localStorage.key(index);
+          if (!key?.startsWith(roomStoragePrefix)) continue;
+          try {
+            const room = JSON.parse(localStorage.getItem(key));
+            if (room?.id && room.invite && room.title && room.passwordHash) stored.push(room);
+          } catch {}
+        }
+      } catch {}
+      stored.sort((a,b) => b.createdAt-a.createdAt);
+      return [...stored,...sampleRooms];
+    }
+
+    async function hashPassword(roomId, password) {
+      const bytes = new TextEncoder().encode(`${roomId}:${password}`);
+      const digest = await crypto.subtle.digest("SHA-256",bytes);
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+    }
+
+    function renderRooms(rooms) {
+      const list = byId("room-list");
+      byId("room-count").textContent = `열린 방 ${rooms.length}개`;
+      byId("rooms-empty").hidden = rooms.length > 0;
+      list.replaceChildren(...rooms.map((room) => {
+        const row = byId("room-row").content.cloneNode(true);
+        row.querySelector(".room-name").textContent = room.title;
+        row.querySelector('[data-count="people"]').textContent = `참여자 ${room.people}명`;
+        row.querySelector('[data-count="live"]').textContent = `공유 중 ${room.live}`;
+        const link = row.querySelector("a");
+        link.href = `#join/${room.id}`;
+        link.setAttribute("aria-label", `${room.title} 입장`);
+        return row;
+      }));
+    }
+
+    function renderArtwork(view) {
+      if (view === "home") return;
+      const art = byId("lobby-art");
+      const useCharacters = view === "create" || view === "rooms";
+      const gallery = useCharacters ? "characters" : "scenes";
+      if (art.dataset.gallery === gallery) return;
+      art.dataset.gallery = gallery;
+      art.querySelectorAll("img").forEach((img,index) => {
+        img.src = useCharacters ? lobbyArtwork[index] : "broadcast-room-scenes.png";
+      });
+    }
+
+    function showRoute(moveFocus) {
+      const [route,value] = location.hash.slice(1).split("/");
+      const rooms = allRooms();
+      const isInvite = route === "invite";
+      const roomRoute = isInvite || route === "join" || route === "room";
+      const room = roomRoute ? rooms.find((item) => (isInvite ? item.invite : item.id) === value) : undefined;
+      let view = "home";
+      if (route === "create") view = "create";
+      if (route === "rooms" || roomRoute) view = "rooms";
+      if (room) view = isInvite || (route === "room" && room.id === admittedRoomId) ? "joined" : "join";
+
+      if (view === "rooms") {
+        byId("directory-notice").textContent = isInvite ? "이 초대 링크로 입장할 수 없어요." :
+          roomRoute ? "열려 있는 방을 찾을 수 없어요." : "";
+        renderRooms(rooms);
+      }
+      if (view === "join" && room) {
+        if (joiningRoom?.id !== room.id) {
+          joinPassword.value = "";
+          fieldError(joinPassword,joinPasswordError,"");
+        }
+        joiningRoom = room;
+        byId("join-room-name").textContent = room.title;
+        byId("join-password-hint").hidden = !room.sample;
+      } else {
+        joiningRoom = undefined;
+        joinPassword.value = "";
+      }
+      if (view === "joined" && room) {
+        admittedRoomId = room.id;
+        byId("joined-title").textContent = room.title;
+        byId("joined-status").textContent = room.id === createdRoomId ? "방을 만들고 입장했어요." : "방에 들어왔어요.";
+        const invite = new URL(location.href);
+        invite.hash = `invite/${room.invite}`;
+        byId("room-invite-link").value = invite.href;
+        byId("invite-feedback").textContent = "";
+        createdRoomId = undefined;
+      }
+      views.forEach((id) => { byId(id).hidden = id !== view; });
+      byId("shell").dataset.page = view;
+      renderArtwork(view);
+      if (moveFocus) {
+        byId(`${view}-title`).focus({preventScroll:true});
+        window.scrollTo(0,0);
+      }
+    }
+
+    const nameInput = byId("room-name");
+    const nameError = byId("room-name-error");
+    const roomPassword = byId("room-password");
+    const roomPasswordError = byId("room-password-error");
+    const joinPassword = byId("join-password");
+    const joinPasswordError = byId("join-password-error");
+
+    function fieldError(input, label, message) {
+      label.textContent = message;
+      if (message) input.setAttribute("aria-invalid","true");
+      else input.removeAttribute("aria-invalid");
+    }
+
+    for (const [input,error] of [[nameInput,nameError],[roomPassword,roomPasswordError],[joinPassword,joinPasswordError]]) {
+      input.addEventListener("input", () => fieldError(input,error,""));
+    }
+
+    function enterRoom(room) {
+      admittedRoomId = room.id;
+      const locationHash = `#room/${room.id}`;
+      if (location.hash === locationHash) showRoute(true);
+      else location.hash = locationHash;
+    }
+
+    byId("create-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = nameInput.value.trim();
+      const password = roomPassword.value;
+      const missingPassword = !password.trim();
+      fieldError(nameInput,nameError,title ? "" : "방 제목을 입력해 주세요.");
+      fieldError(roomPassword,roomPasswordError,missingPassword ? "방 비밀번호를 입력해 주세요." : "");
+      const createError = byId("create-room-error");
+      createError.textContent = "";
+      if (!title || missingPassword) {
+        (title ? roomPassword : nameInput).focus();
+        return;
+      }
+      const button = event.submitter || event.currentTarget.querySelector("button[type=submit]");
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const id = crypto.randomUUID();
+        const passwordHash = await hashPassword(id,password);
+        if (byId("create").hidden) return;
+        const room = {id, title, passwordHash, invite:crypto.randomUUID(), people:1, live:0, createdAt:Date.now()};
+        localStorage.setItem(roomStoragePrefix+id,JSON.stringify(room));
+        createdRoomId = id;
+        nameInput.value = roomPassword.value = "";
+        enterRoom(room);
+      } catch {
+        createError.textContent = "이 브라우저에 샘플 방을 저장할 수 없어요.";
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    byId("join-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const room = joiningRoom;
+      const password = joinPassword.value;
+      if (!room) return;
+      if (!password.trim()) {
+        fieldError(joinPassword,joinPasswordError,"방 비밀번호를 입력해 주세요.");
+        joinPassword.focus();
+        return;
+      }
+      const button = event.submitter || event.currentTarget.querySelector("button[type=submit]");
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const matches = room.sample ? password === "1234" : await hashPassword(room.id,password) === room.passwordHash;
+        if (joiningRoom?.id !== room.id) return;
+        if (matches) {
+          enterRoom(room);
+        } else {
+          fieldError(joinPassword,joinPasswordError,"비밀번호가 맞지 않아요.");
+          joinPassword.focus();
+          joinPassword.select();
+        }
+      } catch {
+        fieldError(joinPassword,joinPasswordError,"이 브라우저에서 비밀번호를 확인할 수 없어요.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    byId("copy-room-invite").addEventListener("click", async () => {
+      const field = byId("room-invite-link");
+      const feedback = byId("invite-feedback");
+      try {
+        await navigator.clipboard.writeText(field.value);
+        feedback.textContent = "초대 링크를 복사했어요.";
+      } catch {
+        field.focus();
+        field.select();
+        feedback.textContent = "선택된 링크를 복사해 주세요.";
+      }
+    });
+    byId("leave-demo-room").addEventListener("click", () => { admittedRoomId = undefined; });
+    window.addEventListener("storage", (event) => {
+      if (event.key?.startsWith(roomStoragePrefix) && !byId("rooms").hidden) renderRooms(allRooms());
+    });
+
+    const dialog = byId("profile-dialog");
+    const nickname = byId("profile-nickname");
+    const nicknameError = byId("nickname-error");
+    const photoError = byId("photo-error");
+    const photoFile = byId("profile-file");
+    const saveProfile = byId("save-profile");
+    const saveError = byId("profile-save-error");
+    const cropDialog = byId("crop-dialog");
+    const cropCanvas = byId("crop-canvas");
+    const cropContext = cropCanvas.getContext("2d");
+    const cropScale = byId("crop-scale");
+    const cropSize = 320;
+    const frameLeft = (cropCanvas.width - cropSize) / 2;
+    const frameTop = (cropCanvas.height - cropSize) / 2;
+    const directions = {ArrowLeft:[-16,0], ArrowUp:[0,-16], ArrowDown:[0,16], ArrowRight:[16,0]};
+    let draftPhoto;
+    let photoRequest = 0;
+    let crop;
+    let drag;
+
+    function setDraftPhoto(source) {
+      draftPhoto = source;
+      showPhoto("profile-preview", source);
+      byId("reset-photo").hidden = !source;
+    }
+
+    function cropPlacement() {
+      const scale = crop.baseScale * crop.zoom / 100;
+      const width = crop.image.naturalWidth * scale;
+      const height = crop.image.naturalHeight * scale;
+      const limitX = Math.max(0, (width - cropSize) / 2);
+      const limitY = Math.max(0, (height - cropSize) / 2);
+      crop.x = Math.min(limitX, Math.max(-limitX, crop.x));
+      crop.y = Math.min(limitY, Math.max(-limitY, crop.y));
+      return {x:crop.x-limitX, y:crop.y-limitY, width, height};
+    }
+
+    function renderCrop() {
+      const {x,y,width,height} = cropPlacement();
+      cropContext.clearRect(0,0,cropCanvas.width,cropCanvas.height);
+      cropContext.drawImage(crop.image,x+frameLeft,y+frameTop,width,height);
+      cropContext.beginPath();
+      cropContext.rect(0,0,cropCanvas.width,cropCanvas.height);
+      cropContext.rect(frameLeft,frameTop,cropSize,cropSize);
+      cropContext.fillStyle = "#110c19a8";
+      cropContext.fill("evenodd");
+      cropContext.strokeStyle = "#f2e8ef";
+      cropContext.lineWidth = 2;
+      cropContext.strokeRect(frameLeft,frameTop,cropSize,cropSize);
+      cropContext.beginPath();
+      for (const fraction of [1/3,2/3]) {
+        const line = cropSize*fraction;
+        cropContext.moveTo(frameLeft+line,frameTop);
+        cropContext.lineTo(frameLeft+line,frameTop+cropSize);
+        cropContext.moveTo(frameLeft,frameTop+line);
+        cropContext.lineTo(frameLeft+cropSize,frameTop+line);
+      }
+      cropContext.strokeStyle = "#f2e8ef65";
+      cropContext.lineWidth = 1;
+      cropContext.stroke();
+    }
+
+    function startCrop(image) {
+      crop = {image, x:0, y:0, zoom:100, baseScale:cropSize/Math.min(image.naturalWidth,image.naturalHeight)};
+      cropScale.value = "100";
+      byId("crop-scale-value").value = "100%";
+      renderCrop();
+      cropDialog.showModal();
+    }
+
+    function movePhoto(x,y) {
+      crop.x += x;
+      crop.y += y;
+      renderCrop();
+    }
+
+    byId("close-crop").addEventListener("click", () => cropDialog.close());
+    byId("cancel-crop").addEventListener("click", () => cropDialog.close());
+    cropDialog.addEventListener("close", () => {
+      crop = undefined;
+      drag = undefined;
+      if (dialog.open) byId("choose-photo").focus();
+    });
+    cropScale.addEventListener("input", () => {
+      const zoom = Number(cropScale.value);
+      const change = zoom / crop.zoom;
+      crop.x *= change;
+      crop.y *= change;
+      crop.zoom = zoom;
+      byId("crop-scale-value").value = `${zoom}%`;
+      renderCrop();
+    });
+    cropDialog.querySelectorAll("[data-pan]").forEach((button) => {
+      button.addEventListener("click", () => movePhoto(...directions[button.dataset.pan]));
+    });
+    cropCanvas.addEventListener("keydown", (event) => {
+      if (!Object.hasOwn(directions,event.key)) return;
+      event.preventDefault();
+      movePhoto(...directions[event.key]);
+    });
+    cropCanvas.addEventListener("touchstart", (event) => event.preventDefault(), {passive:false});
+    cropCanvas.addEventListener("pointerdown", (event) => {
+      if (drag || event.button !== 0) return;
+      event.preventDefault();
+      cropCanvas.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
+    });
+    cropCanvas.addEventListener("pointermove", (event) => {
+      if (drag?.id !== event.pointerId) return;
+      const bounds = cropCanvas.getBoundingClientRect();
+      const x = (event.clientX-drag.x) * cropCanvas.width / bounds.width;
+      const y = (event.clientY-drag.y) * cropCanvas.height / bounds.height;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      movePhoto(x,y);
+    });
+    function endPhotoDrag(event) {
+      if (drag?.id !== event.pointerId) return;
+      drag = undefined;
+      if (cropCanvas.hasPointerCapture(event.pointerId)) cropCanvas.releasePointerCapture(event.pointerId);
+    }
+    cropCanvas.addEventListener("pointerup", endPhotoDrag);
+    cropCanvas.addEventListener("pointercancel", endPhotoDrag);
+    cropCanvas.addEventListener("lostpointercapture", endPhotoDrag);
+    byId("apply-crop").addEventListener("click", () => {
+      const output = document.createElement("canvas");
+      output.width = output.height = cropSize;
+      const {x,y,width,height} = cropPlacement();
+      const context = output.getContext("2d");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(crop.image,x,y,width,height);
+      setDraftPhoto(output.toDataURL("image/png"));
+      cropDialog.close();
+    });
+
+    byId("edit-profile").addEventListener("click", () => {
+      nickname.value = profile.name;
+      nickname.removeAttribute("aria-invalid");
+      nicknameError.textContent = "";
+      photoError.textContent = "";
+      saveError.textContent = "";
+      setDraftPhoto(profile.photo);
+      dialog.showModal();
+    });
+    byId("close-profile").addEventListener("click", () => dialog.close());
+    byId("cancel-profile").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => {
+      photoRequest++;
+      saveProfile.disabled = false;
+    });
+    nickname.addEventListener("input", () => {
+      nickname.removeAttribute("aria-invalid");
+      nicknameError.textContent = "";
+    });
+    byId("choose-photo").addEventListener("click", () => photoFile.click());
+    byId("reset-photo").addEventListener("click", () => {
+      photoRequest++;
+      saveProfile.disabled = false;
+      photoError.textContent = "";
+      setDraftPhoto("");
+      byId("choose-photo").focus();
+    });
+    photoFile.addEventListener("change", async () => {
+      const file = photoFile.files[0];
+      photoFile.value = "";
+      if (!file) return;
+      const request = ++photoRequest;
+      saveProfile.disabled = false;
+      if (!photoType.test(file.type) || file.size > 2*1024*1024) {
+        photoError.textContent = "2MB 이하의 JPG, PNG, WebP 파일을 선택해 주세요.";
+        return;
+      }
+      photoError.textContent = "";
+      saveProfile.disabled = true;
+      const source = URL.createObjectURL(file);
+      try {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        if (dialog.open && request === photoRequest) startCrop(image);
+      } catch {
+        if (dialog.open && request === photoRequest) photoError.textContent = "사진을 읽을 수 없어요. 다른 파일을 선택해 주세요.";
+      } finally {
+        URL.revokeObjectURL(source);
+        if (request === photoRequest) saveProfile.disabled = false;
+      }
+    });
+    byId("profile-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (saveProfile.disabled) return;
+      const name = nickname.value.trim();
+      if (!name) {
+        nickname.setAttribute("aria-invalid","true");
+        nicknameError.textContent = "닉네임을 입력해 주세요.";
+        nickname.focus();
+        return;
+      }
+      const updated = {name, photo:draftPhoto};
+      try {
+        localStorage.setItem(profileKey, JSON.stringify(updated));
+      } catch {
+        saveError.textContent = "이 브라우저에 프로필을 저장할 수 없어요.";
+        return;
+      }
+      profile = updated;
+      renderProfile();
+      dialog.close();
+    });
+    window.addEventListener("hashchange", () => showRoute(true));
+    renderProfile();
+    showRoute(false);
+  </script>
+</body>
+</html>

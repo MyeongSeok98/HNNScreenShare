@@ -1,6 +1,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
+import { createLobbyRoom, seedLobbyProfile } from './lobby-fixture.mjs'
 
 const base=process.env.SIDEBY_TEST_ORIGIN || 'http://127.0.0.1:5173'
 const browsers=[]
@@ -11,10 +12,11 @@ async function browser(channel) {
   browsers.push(browser)
   return browser
 }
-async function open(browser,url) {
+async function open(browser,url,name) {
   const page=await browser.newPage({viewport:{width:1440,height:920}})
   page.setDefaultTimeout(18000)
   page.on('pageerror',error=>errors.push(error.message))
+  await seedLobbyProfile(page,name)
   await page.addInitScript(()=>{
     window.testPeerConnections=[]
     window.RTCPeerConnection=class extends RTCPeerConnection {
@@ -24,7 +26,7 @@ async function open(browser,url) {
   await page.goto(url)
   return page
 }
-async function publish(page,nick,hue) {
+async function publish(page,hue) {
   await page.evaluate(hue=>{
     navigator.mediaDevices.getDisplayMedia=async ()=>{
       const canvas=document.createElement('canvas')
@@ -56,8 +58,6 @@ async function publish(page,nick,hue) {
       return stream
     }
   },hue)
-  await page.locator('#name').fill(nick)
-  await page.locator('#join').click()
   await page.locator('#share').click()
   await page.locator('#local').waitFor()
 }
@@ -122,17 +122,12 @@ function waitForActiveLayers(page,expected) {
 
 try{
   const [chrome,edge]=await Promise.all([browser('chrome'),browser('msedge')])
-  const viewer=await open(edge,base)
-  await viewer.locator('#room-name').fill('화질과 네트워크 시험')
-  await viewer.locator('#name').fill('시청자')
-  await viewer.locator('#join').click()
-  const invitation=viewer.locator('#invite-link')
-  await invitation.waitFor()
-  const invite=await invitation.inputValue()
+  const viewer=await open(edge,base,'시청자')
+  const invite=await createLobbyRoom(viewer,'화질과 네트워크 시험')
   await viewer.getByRole('button',{name:'닫기',exact:true}).click()
 
-  const a=await open(chrome,invite)
-  await publish(a,'하루',260)
+  const a=await open(chrome,invite,'하루')
+  await publish(a,260)
   await watch(viewer,'하루')
   await waitWidth(viewer,'하루',1920)
   const high=await incomingRates(viewer,'하루')
@@ -157,8 +152,8 @@ try{
 
   await selector(viewer,'하루').selectOption('high')
   await waitWidth(viewer,'하루',1920)
-  const b=await open(chrome,invite)
-  await publish(b,'도윤',168)
+  const b=await open(chrome,invite,'도윤')
+  await publish(b,168)
   await watch(viewer,'도윤')
   await waitWidth(viewer,'도윤',1280)
   assert.equal(await screen(viewer,'하루').evaluate(video=>video.videoWidth),1920)

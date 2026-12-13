@@ -1,10 +1,11 @@
 const roomCode = /^[a-f0-9]{32}$/
 const roomPath = /^\/r\/([a-f0-9]{32})\/?$/
+const lobbyPath = /^\/rooms(?:\/(?:new|[a-f0-9]{32}))?\/?$/
 
 function allowedPage(value, origin) {
   const url = URL.parse(value)
   return !!url && url.origin === origin && !url.username && !url.password &&
-    (url.pathname === '/' || roomPath.test(url.pathname))
+    (url.pathname === '/' || lobbyPath.test(url.pathname) || roomPath.test(url.pathname))
 }
 
 function parseInvite(value, origin) {

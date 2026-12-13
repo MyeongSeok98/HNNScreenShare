@@ -10,6 +10,7 @@ import type { LayoutMode } from './watch-layout'
 export type WatchedScreen = {
   id: string
   name: string
+  avatar?: string
   video?: RemoteTrack
   audio?: RemoteTrack
   audioStatus: ScreenAudioStatus
@@ -30,8 +31,6 @@ export function Multiview({mode, screens, pinned, pin, selectedCount, cycle, tog
   const board=useRef<HTMLDivElement>(null)
   const drag=useRef<{pointerId:number,x:number,y:number,left:number,top:number,width:number,height:number}|null>(null)
   const [position,setPosition]=useState({x:0.96,y:0.93})
-  const columns=screens.length>=5?3:screens.length>=2?2:1
-  const rows=mode==='focus'?Math.max(1,screens.length-1):Math.ceil(screens.length/columns)
   const main=screens[0]
   const canCycle=mode==='theater'&&selectedCount>2
 
@@ -66,8 +65,7 @@ export function Multiview({mode, screens, pinned, pin, selectedCount, cycle, tog
       <span>{screens.length}개 표시 · {selectedCount}개 선택</span>
       <button type="button" className="room-button" onClick={cycle}><Repeat2/>작은 화면 바꾸기</button>
     </div>}
-    <div ref={board} className={'screen-board'+(screens.length===1?' single':'')}
-      style={{'--tile-cols':columns,'--tile-rows':rows} as CSSProperties}>
+    <div ref={board} className={'screen-board'+(screens.length===1?' single':'')}>
       {screens.map((screen,index)=>{
         const small=mode==='theater'&&index===1
         const style=small?{'--pip-x':position.x*100+'%','--pip-y':position.y*100+'%'} as CSSProperties:undefined
@@ -86,9 +84,10 @@ export function Multiview({mode, screens, pinned, pin, selectedCount, cycle, tog
           onPointerMove={small?moveDrag:undefined} onPointerUp={small?endDrag:undefined}
           onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
           <Viewer id={screen.id} video={screen.video} audio={screen.audio} audioStatus={screen.audioStatus}
-            name={screen.name} settings={screen.settings} silent={screen.silent}
+            name={screen.name} avatar={screen.avatar} settings={screen.settings} silent={screen.silent}
             toggleMute={()=>toggleMute(screen.id)} setLevel={level=>setLevel(screen.id,level)}
-            pinned={pinned===screen.id} pin={()=>pin(screen.id)} promote={mode==='focus'&&index>0?()=>pin(screen.id):undefined}
+            primary={index===0} pinned={pinned===screen.id} pin={()=>pin(screen.id)}
+            promote={mode==='focus'&&index>0?()=>pin(screen.id):undefined}
             quality={screen.quality} setQuality={quality=>setQuality(screen.id,quality)} overlay={grip}
             onFullscreenChange={onFullscreenChange}/>
         </article>

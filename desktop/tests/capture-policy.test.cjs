@@ -16,6 +16,16 @@ test('desktop invite accepts the deployed site and a code, and rejects other web
   assert.equal(allowedPage(origin + '/sample.html', origin), false)
 })
 
+test('the desktop shell can open the room directory, creation form and listed room on the deployed site', () => {
+  for (const path of ['/rooms', '/rooms/', '/rooms/new', '/rooms/new/', '/rooms/' + code]) {
+    assert.equal(allowedPage(origin + path, origin), true)
+  }
+  for (const url of [origin + '/rooms/abc', origin + '/rooms/new/extra', origin + '/admin', 'https://example.com/rooms/new']) {
+    assert.equal(allowedPage(url, origin), false)
+  }
+  assert.equal(parseInvite(origin + '/rooms/' + code, origin), null)
+})
+
 test('only an external window can be selected for native audio', () => {
   assert.equal(parseWindowSource('window:12576:0'), '12576')
   assert.equal(parseWindowSource('window:12576:1'), null)

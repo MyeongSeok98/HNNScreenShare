@@ -13,7 +13,8 @@ async function api(t) {
       rooms.set(config.name,value)
       return value
     },
-    async listRooms(names) { return names.map(name=>rooms.get(name)).filter(Boolean) },
+    async listRooms(names) { return names ? names.map(name=>rooms.get(name)).filter(Boolean) : [...rooms.values()] },
+    async listParticipants() { return [{tracks:[{source:3,muted:false}]},{tracks:[]}] },
   }
   const app=createApp({key,secret,roomService})
   const server=app.listen(0,'127.0.0.1')
@@ -29,7 +30,7 @@ async function api(t) {
 test('random invites lead to distinct rooms with scoped screen-only tokens',async t=>{
   const {origin,post,configs,verifier}=await api(t)
   const create=async title=>{
-    const res=await post('/api/rooms',{title,name:'방장'})
+    const res=await post('/api/rooms',{title,name:'방장',password:'방 암호'})
     assert.equal(res.status,201)
     assert.equal(res.headers.get('cache-control'),'no-store')
     return res.json()
@@ -63,10 +64,30 @@ test('rejects invalid input, foreign origins and rooms that expired in LiveKit',
   assert.equal((await post('/api/rooms',{title:'A',name:'a'.repeat(25)})).status,400)
   assert.equal((await post('/api/rooms/sideby-lab/join',{name:'B'})).status,404)
   assert.equal((await post('/api/rooms/'+'a'.repeat(32)+'/join',{name:'B'})).status,404)
-  const created=await (await post('/api/rooms',{title:'A',name:'B'})).json()
+  const created=await (await post('/api/rooms',{title:'A',name:'B',password:'test'})).json()
   rooms.clear()
   const path='/api/rooms/'+created.room.code
   assert.equal((await fetch(origin+path)).status,404)
   assert.equal((await post(path+'/join',{name:'B'})).status,404)
+})
+
+test('room directory exposes counts and uses a password without publishing the invite code',async t=>{
+  const {origin,post,rooms,configs,verifier}=await api(t)
+  const password='directory password'
+  const {room}=await (await post('/api/rooms',{title:'열린 방',name:'방장',password})).json()
+  rooms.get(room.code).numParticipants=2
+  const {rooms:listed}=await (await fetch(origin+'/api/rooms')).json()
+  assert.deepEqual(listed,[{id:room.id,title:room.title,people:2,live:1}])
+  assert.notEqual(room.id,room.code)
+  assert.ok(!configs[0].metadata.includes(password))
+  const directoryPath='/api/rooms/'+room.id
+  assert.equal((await post(directoryPath+'/join',{name:'친구'})).status,404)
+  assert.equal((await post(directoryPath+'/enter',{name:'친구'})).status,400)
+  assert.equal((await post(directoryPath+'/enter',{name:'친구',password:'wrong'})).status,403)
+  const entered=await post(directoryPath+'/enter',{name:'친구',password})
+  assert.equal(entered.status,200)
+  assert.equal((await verifier.verify((await entered.json()).token)).video.room,room.code)
+  rooms.clear()
+  assert.equal((await post(directoryPath+'/enter',{name:'친구',password})).status,404)
 })
 
