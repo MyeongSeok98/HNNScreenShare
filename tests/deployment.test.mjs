@@ -7,7 +7,6 @@ import { createApp } from '../server/app.mjs'
 
 const publicOrigin = 'https://share.example.test'
 const signalUrl = 'wss://share.example.test'
-const createCode = 'long-random-test-code'
 const key = 'test-key'
 const secret = 'o'.repeat(40)
 
@@ -17,7 +16,7 @@ async function publicApi(t) {
     async createRoom(config) { rooms.set(config.name, config) },
     async listRooms(names) { return names.map(name => rooms.get(name)).filter(Boolean) },
   }
-  const app = createApp({ key, secret, roomService, publicOrigin, signalUrl, createCode })
+  const app = createApp({ key, secret, roomService, publicOrigin, signalUrl })
   const server = app.listen(0, '127.0.0.1')
   t.after(() => server.close())
   await once(server, 'listening')
@@ -39,14 +38,13 @@ async function publicApi(t) {
     })
 }
 
-test('public room creation needs a code, while invited participants get scoped WSS credentials', async t => {
+test('public room creation uses a room password and invite links issue scoped WSS credentials', async t => {
   const api = await publicApi(t)
   const config = await api('/api/config')
   assert.deepEqual(JSON.parse(config.data), { publicDeployment:true })
   const body = { title:'금요일 방', name:'방장' }
-  assert.equal((await api('/api/rooms', { body })).status, 403)
-  assert.equal((await api('/api/rooms', { body:{ ...body, createCode:'wrong' } })).status, 403)
-  const created = await api('/api/rooms', { body:{ ...body, createCode } })
+  assert.equal((await api('/api/rooms', { body })).status, 400)
+  const created = await api('/api/rooms', { body:{ ...body, password:'room password' } })
   assert.equal(created.status, 201)
   const { room } = JSON.parse(created.data)
   const joined = await api('/api/rooms/'+room.code+'/join', { body:{ name:'친구' } })
@@ -62,7 +60,7 @@ test('public room creation needs a code, while invited participants get scoped W
 
 test('public mode uses its configured HTTPS origin and removes the lab entry points', async t => {
   const api = await publicApi(t)
-  const body = { title:'test', name:'test', createCode }
+  const body = { title:'test', name:'test', password:'room password' }
   assert.equal((await api('/api/config', { host:'other.test', forwarded:'share.example.test' })).status, 403)
   assert.equal((await api('/api/rooms', { body, origin:'http://share.example.test' })).status, 403)
   assert.equal((await api('/api/rooms', { body, origin:'https://other.example.test' })).status, 403)
@@ -71,8 +69,7 @@ test('public mode uses its configured HTTPS origin and removes the lab entry poi
   assert.equal((await api('/sample%2ehtml')).status, 404)
 })
 
-test('public setup fails closed for an insecure endpoint or absent room creation code', () => {
-  assert.throws(() => createApp({ key, secret, publicOrigin:'http://share.example.test', signalUrl, createCode }), /HTTPS/)
-  assert.throws(() => createApp({ key, secret, publicOrigin, signalUrl:'ws://share.example.test', createCode }), /WSS/)
-  assert.throws(() => createApp({ key, secret, publicOrigin, signalUrl }), /HNNSHARE_CREATE_CODE/)
+test('public setup fails closed for an insecure web or signal endpoint', () => {
+  assert.throws(() => createApp({ key, secret, publicOrigin:'http://share.example.test', signalUrl }), /HTTPS/)
+  assert.throws(() => createApp({ key, secret, publicOrigin, signalUrl:'ws://share.example.test' }), /WSS/)
 })

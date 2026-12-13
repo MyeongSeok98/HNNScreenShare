@@ -2,6 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { DisconnectReason, LeaveRequest, LeaveRequest_Action, SignalResponse } from '@livekit/protocol'
+import { createLobbyRoom, seedLobbyProfile } from './lobby-fixture.mjs'
 
 const base=process.env.SIDEBY_TEST_ORIGIN || 'http://127.0.0.1:5173'
 const capturePreviews=process.argv.includes('--screenshots')
@@ -13,10 +14,11 @@ async function browser(channel) {
   sessions.push(b)
   return b
 }
-async function page(b,url,viewing=false) {
+async function page(b,url,name,viewing=false) {
   const page=await b.newPage({viewport:{width:1440,height:960}})
   page.setDefaultTimeout(15000)
   page.on('pageerror',err=>errors.push(err.message))
+  await seedLobbyProfile(page,name)
   if(viewing)await page.addInitScript(()=>{
     window.testPeerConnections=[]
     window.testSignalSockets=[]
@@ -78,8 +80,6 @@ async function share(p,name,hue) {
       return stream
     }
   },{name,hue})
-  await p.locator('#name').fill(name)
-  await p.locator('#join').click()
   await p.locator('#share').click()
   await p.locator('#local').waitFor()
 }
@@ -110,9 +110,8 @@ async function checkMobileViewer(browser,url,viewer){
     userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1'})
   phone.setDefaultTimeout(10000)
   phone.on('pageerror',err=>errors.push(err.message))
+  await seedLobbyProfile(phone,'모바일 시청자')
   await phone.goto(url)
-  await phone.locator('#name').fill('모바일 시청자')
-  await phone.locator('#join').click()
   for(const name of ['하루','모카'])await select(phone,name).click()
   await phone.getByRole('button',{name:'극장 모드',exact:true}).click()
   await ready(phone,2).catch(async error=>{
@@ -223,21 +222,24 @@ async function checkMobileViewer(browser,url,viewer){
 
 try {
   const [chrome, edge]=await Promise.all([browser('chrome'),browser('msedge')])
-  const viewer=await page(chrome,base,true)
-  await viewer.locator('#room-name').fill('친구들과 화면 공유')
-  await viewer.locator('#name').fill('시청자')
-  await viewer.locator('#join').click()
-  const invite=viewer.locator('#invite-link')
-  await invite.waitFor()
-  const url=await invite.inputValue()
+  const viewer=await page(chrome,base,'시청자',true)
+  const url=await createLobbyRoom(viewer,'친구들과 화면 공유')
   await viewer.getByRole('button',{name:'닫기'}).click()
-  const [a,b,c]=await Promise.all([page(chrome,url),page(edge,url),page(edge,url)])
+  const [a,b,c]=await Promise.all([page(chrome,url,'하루'),page(edge,url,'도윤'),page(edge,url,'모카')])
   await Promise.all([share(a,'하루',245),share(b,'도윤',168),share(c,'모카',328)])
-  for(const name of ['하루','도윤'])await select(viewer,name).click()
+  await select(viewer,'하루').click()
+  await ready(viewer,1)
+  const board=await viewer.locator('.screen-board').boundingBox()
+  const single=await tile(viewer,'하루').boundingBox()
+  assert.ok(Math.abs(single.width-board.width)<1,'one selected screen should fill the desktop board')
+  await select(viewer,'도윤').click()
   await ready(viewer,2)
   const firstTile=tile(viewer,'하루')
   const secondTile=tile(viewer,'도윤')
   const thirdTile=tile(viewer,'모카')
+  const [left,right]=await Promise.all([firstTile.boundingBox(),secondTile.boundingBox()])
+  assert.ok(left.y===right.y&&Math.abs(left.width-right.width)<1&&left.x+left.width<right.x,
+    'two selected screens should split the desktop board into equal columns')
   await firstTile.locator('input[type="range"]').fill('38')
   await firstTile.getByRole('button',{name:'음소거',exact:true}).click()
   await secondTile.locator('input[type="range"]').fill('54')
@@ -326,6 +328,11 @@ try {
   await ready(viewer,3)
   await viewer.setViewportSize({width:390,height:844})
   assert.equal(await viewer.evaluate(()=>document.documentElement.scrollWidth),390)
+  const mobileBoard=await viewer.locator('.screen-board').boundingBox()
+  const mobileTiles=await viewer.locator('.stream-tile').evaluateAll(elements=>
+    elements.map(element=>({width:element.getBoundingClientRect().width,top:element.getBoundingClientRect().top})))
+  assert.ok(mobileTiles.every(({width,top},index)=>Math.abs(width-mobileBoard.width)<1&&(!index||top>mobileTiles[index-1].top)),
+    'mobile grid should show one full-width screen per row')
   await viewer.setViewportSize({width:1440,height:960})
   await viewer.getByRole('button',{name:'하루 시청 중지',exact:true}).click()
   await ready(viewer,2)

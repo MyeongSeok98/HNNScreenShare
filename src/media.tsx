@@ -3,6 +3,7 @@ import { RemoteTrack, Track } from 'livekit-client'
 import { Volume2, VolumeX, Maximize, Minimize, Pin, PinOff } from 'lucide-react'
 import type { StreamSound } from './listening'
 import type { QualityPreference } from './quality'
+import { Avatar } from './room-ui'
 
 export function Preview({ track }: { track: MediaStreamTrack }) {
   const ref = useRef<HTMLVideoElement>(null)
@@ -68,11 +69,11 @@ type FullscreenVideo = HTMLVideoElement & {
   webkitDisplayingFullscreen?: boolean
 }
 
-export function Viewer({id,video,audio,audioStatus,name,settings,silent,toggleMute,setLevel,pinned,pin,promote,
+export function Viewer({id,video,audio,audioStatus,name,avatar,settings,silent,toggleMute,setLevel,primary,pinned,pin,promote,
   quality,setQuality,overlay,onFullscreenChange}:{
   id:string, onFullscreenChange:(id:string,active:boolean)=>void,
-  video?:RemoteTrack, audio?:RemoteTrack, audioStatus:ScreenAudioStatus, name:string, settings:StreamSound,
-  silent:boolean, toggleMute:()=>void, setLevel:(level:number)=>void, pinned:boolean, pin:()=>void,
+  video?:RemoteTrack, audio?:RemoteTrack, audioStatus:ScreenAudioStatus, name:string, avatar?:string, settings:StreamSound,
+  silent:boolean, toggleMute:()=>void, setLevel:(level:number)=>void, primary:boolean, pinned:boolean, pin:()=>void,
   promote?:()=>void, quality:QualityPreference, setQuality:(quality:QualityPreference)=>void, overlay?:ReactNode,
 }) {
   const ref=useRef<FullscreenVideo>(null)
@@ -160,34 +161,38 @@ export function Viewer({id,video,audio,audioStatus,name,settings,silent,toggleMu
           setExpandedTrack(null)
           onFullscreenChange(id,false)
         }}><Minimize/></button>:<>
-        <span className="badge" title={name}><i/><span>{name}</span>{pinned&&<span className="main-indicator">고정</span>}</span>
-        <div className="tile-actions">
-          <button className="tile-button" type="button" aria-pressed={pinned} onClick={pin}
-            aria-label={pinned?'주 화면 고정 해제':'주 화면으로 고정'} title={pinned?'주 화면 고정 해제':'주 화면으로 고정'}>
-            {pinned?<PinOff/>:<Pin/>}
-          </button>
-          {video&&<button ref={openFullscreen} className="tile-button" type="button" aria-label="영상 전체 화면" title="전체 화면"
-            onClick={()=>void enterFullscreen()}><Maximize/></button>}
+        <div className="tile-badges">
+          <span className="stream-live"><i className="live-dot" aria-hidden="true"/>LIVE</span>
+          {primary&&<span className="main-indicator"><Pin aria-hidden="true"/>{pinned?'주 화면 고정':'주 화면'}</span>}
         </div>
         {overlay}
       </>}
     </div>
-    <div className="tile-audio">
-      {video&&audio?.source===Track.Source.ScreenShareAudio&&<Sound track={audio} settings={settings}
-        silent={silent||audioStatus==='muted'} toggle={toggleMute} setLevel={setLevel}/>}
-      {!video?<small>수신 대기 중</small>:
-        audioStatus==='none'?<small className="tile-audio-status"><VolumeX/>오디오 없음</small>:
-        audioStatus==='connecting'?<small className="tile-audio-status">오디오 연결 중…</small>:
-        audioStatus==='muted'?<small className="tile-audio-status"><VolumeX/>송출 오디오 음소거 중</small>:null}
-      <div className="tile-quality">
-        {size&&size.track===video&&<output title="실제로 받는 영상 해상도" aria-label="수신 해상도">{size.width}×{size.height}</output>}
-        <select aria-label={name+' 수신 화질'} title="수신 화질 상한" value={quality}
-          onChange={event=>setQuality(event.target.value as QualityPreference)}>
-          <option value="auto">자동</option>
-          <option value="high">높음</option>
-          <option value="medium">중간</option>
-          <option value="low">낮음</option>
-        </select>
+    <div className="tile-footer">
+      <div className="tile-profile"><Avatar avatar={avatar}/><strong title={name}>{name}</strong></div>
+      <div className="tile-controls">
+        {video&&audio?.source===Track.Source.ScreenShareAudio&&<Sound track={audio} settings={settings}
+          silent={silent||audioStatus==='muted'} toggle={toggleMute} setLevel={setLevel}/>}
+        {!video?<small>수신 대기 중</small>:
+          audioStatus==='none'?<small className="tile-audio-status"><VolumeX/>오디오 없음</small>:
+          audioStatus==='connecting'?<small className="tile-audio-status">오디오 연결 중…</small>:
+          audioStatus==='muted'?<small className="tile-audio-status"><VolumeX/>송출 오디오 음소거 중</small>:null}
+        <div className="tile-quality">
+          {size&&size.track===video&&<output title="실제로 받는 영상 해상도" aria-label="수신 해상도">{size.width}×{size.height}</output>}
+          <select aria-label={name+' 수신 화질'} title="수신 화질 상한" value={quality}
+            onChange={event=>setQuality(event.target.value as QualityPreference)}>
+            <option value="auto">자동</option>
+            <option value="high">높음</option>
+            <option value="medium">중간</option>
+            <option value="low">낮음</option>
+          </select>
+        </div>
+        <button className="tile-button" type="button" aria-pressed={pinned} onClick={pin}
+          aria-label={pinned?'주 화면 고정 해제':'주 화면으로 고정'} title={pinned?'주 화면 고정 해제':'주 화면으로 고정'}>
+          {pinned?<PinOff/>:<Pin/>}
+        </button>
+        {video&&<button ref={openFullscreen} className="tile-button" type="button" aria-label="영상 전체 화면" title="전체 화면"
+          onClick={()=>void enterFullscreen()}><Maximize/></button>}
       </div>
     </div>
   </>
