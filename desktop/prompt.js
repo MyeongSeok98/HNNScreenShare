@@ -11,7 +11,7 @@ async function initialize() {
   document.querySelector('#description').textContent = capture
     ? (sources.length ? '선택한 창의 화면과 앱 소리를 공유해요.' : '공유할 앱 창을 열고 다시 시도해 주세요.')
     : '받은 HNNShare 초대 링크 또는 방 코드를 붙여넣으세요.'
-  accept.textContent = capture ? '다음' : '방 열기'
+  accept.textContent = capture ? '공유 시작' : '방 열기'
 
   if (capture) {
     for (const source of sources) {

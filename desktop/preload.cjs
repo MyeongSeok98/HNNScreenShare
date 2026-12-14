@@ -1,9 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('hnnshareDesktopAudio', {
-  start: () => ipcRenderer.invoke('capture:start-audio'),
+  start: requestId => ipcRenderer.invoke('capture:start-audio', requestId),
   discard: () => ipcRenderer.send('capture:discard-selection'),
-  stop: id => ipcRenderer.send('capture:stop-audio', id),
+  stop: (id, requestId) => ipcRenderer.send('capture:stop-audio', id, requestId),
   subscribe(onPcm, onEnd) {
     const pcm = (_event, id, bytes) => onPcm(id, bytes)
     const end = (_event, id) => onEnd(id)
@@ -22,10 +22,17 @@ contextBridge.executeInMainWorld({ func: () => {
   const getDisplayMedia = media.getDisplayMedia.bind(media)
   const nativeAudio = window.hnnshareDesktopAudio
 
-  media.getDisplayMedia = async (options = {}) => {
-    const wantsAudio = !!options.audio
-    const context = wantsAudio ? new AudioContext() : undefined
-    if (context) void context.resume().catch(() => {})
+  async function capture(options = {}) {
+    let context
+    if (options.audio) {
+      try {
+        context = new AudioContext()
+        void context.resume().catch(() => {})
+      } catch {
+        if (context) void context.close().catch(() => {})
+        context = undefined
+      }
+    }
     let stream
     try {
       stream = await getDisplayMedia({ ...options, audio: false })
@@ -39,12 +46,24 @@ contextBridge.executeInMainWorld({ func: () => {
     if (!context || video?.getSettings().displaySurface !== 'window') {
       nativeAudio.discard()
       if (context) void context.close().catch(() => {})
-      return stream
+      return { stream, audio: Promise.resolve(undefined) }
     }
-    const destination = context.createMediaStreamDestination()
+    let destination, silence
+    try {
+      destination = context.createMediaStreamDestination()
+      silence = context.createConstantSource()
+      silence.offset.value = 0
+      silence.connect(destination)
+      silence.start()
+    } catch {
+      nativeAudio.discard()
+      void context.close().catch(() => {})
+      return { stream, audio: Promise.resolve(undefined) }
+    }
     const track = destination.stream.getAudioTracks()[0]
     const stopTrack = track.stop.bind(track)
     const stopVideo = video.stop.bind(video)
+    const requestId = crypto.randomUUID()
     let stopped = false
     let subscription
     let captureId
@@ -56,8 +75,9 @@ contextBridge.executeInMainWorld({ func: () => {
       if (stopped) return
       stopped = true
       subscription?.()
-      if (captureId) nativeAudio.stop(captureId)
+      nativeAudio.stop(captureId, requestId)
       stopTrack()
+      silence.stop()
       void context.close().catch(() => {})
     }
 
@@ -88,18 +108,29 @@ contextBridge.executeInMainWorld({ func: () => {
       track.dispatchEvent(new Event('ended'))
     })
 
-    const native = await nativeAudio.start().catch(() => null)
-    if (!native || (native.sampleRate !== 44100 && native.sampleRate !== 48000) ||
-        stopped || earlyEnds.has(native.id) || video.readyState !== 'live') {
-      if (native) nativeAudio.stop(native.id)
-      stop()
-      return stream
-    }
-    sampleRate = native.sampleRate
-    captureId = native.id
-    // The helper captures audio for the application that owns the selected window.
-    Object.defineProperty(track, 'label', { value: 'Application Audio' })
-    stream.addTrack(track)
+    const audio = nativeAudio.start(requestId).catch(() => null).then(native => {
+      if (!native || (native.sampleRate !== 44100 && native.sampleRate !== 48000) ||
+          stopped || earlyEnds.has(native.id) || video.readyState !== 'live') {
+        if (native) nativeAudio.stop(native.id)
+        stop()
+        return
+      }
+      sampleRate = native.sampleRate
+      captureId = native.id
+      // The destination provides silence until the helper sends the selected app's samples.
+      Object.defineProperty(track, 'label', { value: 'Application Audio' })
+      return track
+    })
+    return { stream, audio }
+  }
+
+  Object.defineProperty(window, 'hnnshareCapture', { value: capture })
+
+  // Keep the standard stream shape for the web UI in older deployments.
+  media.getDisplayMedia = async options => {
+    const { stream, audio } = await capture(options)
+    const track = await audio
+    if (track?.readyState === 'live') stream.addTrack(track)
     return stream
   }
 } })

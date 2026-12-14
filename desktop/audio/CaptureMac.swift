@@ -19,7 +19,6 @@ private func windowOwner(_ windowID: CGWindowID) -> pid_t? {
 }
 
 private final class AudioOutput: NSObject, SCStreamOutput, SCStreamDelegate {
-    private var ready = false
     private let output = FileHandle.standardOutput
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -61,10 +60,6 @@ private final class AudioOutput: NSObject, SCStreamOutput, SCStreamDelegate {
             pcm = samples.withUnsafeBufferPointer { Data(buffer: $0) }
         }
 
-        if !ready {
-            ready = true
-            report("READY")
-        }
         do {
             try output.write(contentsOf: pcm)
         } catch {
@@ -116,6 +111,7 @@ private struct CaptureMac {
             try stream.addStreamOutput(output, type: .audio,
                                        sampleHandlerQueue: DispatchQueue(label: "org.hnnshare.desktop.audio"))
             try await stream.startCapture()
+            report("READY")
             while getppid() == parentPID && windowOwner(windowID) == owner.processID {
                 try await Task.sleep(nanoseconds: 500_000_000)
             }

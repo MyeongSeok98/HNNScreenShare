@@ -37,7 +37,6 @@ video{display:block;width:100%;height:100%;object-fit:contain}.badge,.enlarge{po
 @media(max-width:850px){.lobby{grid-template-columns:1fr;width:min(440px,94%);margin:40px auto}.illustration,.divider,.crumb{display:none}.right{gap:10px}.volume input{width:68px}#stats{grid-template-columns:repeat(2,1fr)}.bar{flex-wrap:wrap}}
 @media(max-width:610px){header{padding:0 14px}.right a{font-size:13px}}
 
-.check p{font-size:14px;word-break:keep-all}.check meter,.check button{width:100%;margin-top:10px}.check meter{height:18px}
 .lobby h1,.invite-dialog p{overflow-wrap:anywhere}
 .lab-link{margin-top:16px}
 .invite-dialog{width:min(460px,92vw);border:1px solid var(--border);border-radius:18px;background:#1a1b22;color:inherit;padding:24px}

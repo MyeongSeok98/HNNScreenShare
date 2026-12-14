@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConnectionState, Room, RoomEvent, Track, VideoPreset, VideoQuality } from 'livekit-client'
-import { MonitorUp, Settings2 } from 'lucide-react'
-import { captureOptions, publishCapture, type Capture } from './capture'
+import { Monitor, MonitorUp, Settings2 } from 'lucide-react'
+import { captureOptions, publishCapture, type Capture, type CaptureAudio, type DesktopCapture } from './capture'
 import { Preview } from './media'
-import { WindowCheck, type Check } from './WindowCheck'
 import { Lobby, Invite, readRoute, listedPath, type Credentials, type JoinRequest, type RoomInfo } from './lobby'
 import { RoomHeader, RoomHeading, RoomToolbar, RoomSidebar, EmptyViewer } from './room-ui'
 import { avatarAttribute, readProfile, remoteAvatar, writeProfile, type Profile } from './profile'
@@ -23,12 +22,12 @@ const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
   (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints>1)
 const V = Track.Source.ScreenShare, A = Track.Source.ScreenShareAudio
 const captureUnavailable = '이 브라우저에서는 화면을 공유할 수 없어요. 다른 사람의 화면은 볼 수 있어요.'
-const audioNotes: Record<Capture['audioStatus'], string> = {
+const audioNotes: Record<CaptureAudio['status'], string> = {
   'shared': '공유하던 오디오 연결이 종료됐어요.',
-  'no-track': '브라우저에서 이 창의 오디오 트랙을 받지 못했어요. 공유 선택 창에 앱 오디오 옵션이 있는지 확인해 주세요.',
+  'no-track': '선택한 화면의 오디오 트랙을 받지 못했어요.',
   'system-audio': '브라우저가 전체 시스템 소리를 제공해서 오디오를 제외했어요.',
   'unknown-source': '브라우저가 제공한 소리의 출처를 확인할 수 없어 오디오를 제외했어요.',
-  'unverified': '이 창의 소리 분리가 확인되지 않아 영상만 공유해요.',
+  'unavailable': '앱 소리 캡처를 연결하지 못했어요.',
   'ended': '브라우저에서 제공한 오디오 연결이 종료됐어요.',
 }
 
@@ -56,6 +55,7 @@ function Lab() {
   const [roomInfo,setRoomInfo]=useState<RoomInfo>()
   const [inviting,setInviting]=useState(false)
   const [panelOpen,setPanelOpen]=useState(true)
+  const [previewEnabled,setPreviewEnabled]=useState(true)
   const [room,setRoom]=useState<Room>()
   const roomDiagnostics=useRef<string|undefined>(undefined)
   const [joining,setJoining]=useState(false)
@@ -70,29 +70,15 @@ function Lab() {
   const [fps,setFps]=useState(30)
   const [capturing,setCapturing]=useState(false)
   const [capture,setCapture]=useState<Capture>()
+  const [captureAudio,setCaptureAudio]=useState<CaptureAudio>()
   const captureAbort=useRef<AbortController | null>(null)
   const [,redraw]=useState(0)
   const watchRef=useRef(initialWatchLayout)
-  const [check,setCheck]=useState<Check>()
   function cancelCapture() {
     const old=captureAbort.current
     captureAbort.current=null
     old?.abort()
-    setCapture(undefined);setCapturing(false);setCheck(undefined)
-  }
-  function verify(audio:MediaStreamTrack,signal:AbortSignal){
-    return new Promise<boolean>(resolve=>{
-      const abort=()=>finish(false)
-      function finish(verified:boolean){
-        signal.removeEventListener('abort',abort)
-        audio.removeEventListener('ended',abort)
-        setCheck(undefined)
-        resolve(verified)
-      }
-      signal.addEventListener('abort',abort,{once:true})
-      audio.addEventListener('ended',abort,{once:true})
-      setCheck({audio,finish})
-    })
+    setCapture(undefined);setCapturing(false);setCaptureAudio(undefined)
   }
   const refresh=()=>redraw(n=>n+1)
 
@@ -246,11 +232,16 @@ function Lab() {
     const reset=()=>{
       if(captureAbort.current===controller){
         captureAbort.current=null
-        setCapture(undefined);setCapturing(false)
+        setCapture(undefined);setCapturing(false);setCaptureAudio(undefined)
       }
     }
     try {
-      const stream=await navigator.mediaDevices.getDisplayMedia(mobile?{video:true,audio:false}:captureOptions(fps))
+      const desktopWindow=window as Window & { hnnshareCapture?:DesktopCapture, hnnshareDesktopAudio?:object }
+      const options=captureOptions(fps)
+      const desktop=!mobile&&desktopWindow.hnnshareCapture
+      const {stream,audio}=desktop?await desktop(options):{
+        stream:await navigator.mediaDevices.getDisplayMedia(mobile?{video:true,audio:false}:options),audio:undefined,
+      }
       const local=r.localParticipant
       const session=await publishCapture(stream,t=>{
         if(t.kind!=='video')return local.publishTrack(t,{source:A,dtx:false})
@@ -259,10 +250,18 @@ function Lab() {
           source:V,videoCodec:'vp8',backupCodec:false,simulcast:layers.length>0,screenShareEncoding:source,
           screenShareSimulcastLayers:layers.map(layer=>new VideoPreset(layer)),
         })
-      },t=>local.unpublishTrack(t),reset,controller.signal,verify)
+      },t=>local.unpublishTrack(t),reset,controller.signal,{desktopAudio:audio,
+        legacyDesktop:!desktop&&!!desktopWindow.hnnshareDesktopAudio})
       if(captureAbort.current===controller){
-        session.audio?.addEventListener('ended',refresh,{once:true})
         setCapture(session);setCapturing(false)
+        void session.audio.then(result=>{
+          if(captureAbort.current!==controller)return
+          const track=result.track
+          setCaptureAudio(track?.readyState==='ended'?{status:'ended'}:result)
+          track?.addEventListener('ended',()=>{
+            if(captureAbort.current===controller)setCaptureAudio({status:'ended'})
+          },{once:true})
+        })
       }
     }catch(e){
       reset()
@@ -295,7 +294,7 @@ function Lab() {
       audio:audio?.track,audioStatus,settings:streamSound(listening,id),silent:isSilent(listening,id),
       quality:qualities.get(id)??'auto'}]
   })
-  const live=capture?.audio?.readyState==='live'
+  const live=captureAudio?.track?.readyState==='live'
   const surface=capture?.video.getSettings().displaySurface
   const invite=roomInfo?()=>setInviting(true):undefined
   function leave() {
@@ -311,8 +310,19 @@ function Lab() {
     }
   }
   const localSettings=<section className="self-settings" aria-label="내 화면 공유">
-    <h3>{capture?<MonitorUp/>:<Settings2/>}{capture?'내 화면':'화면 공유 설정'}</h3>
-    {capture?<><div className="preview"><Preview track={capture.video}/></div>
+    <div className="self-settings-heading">
+      <h3>{capture?<MonitorUp/>:<Settings2/>}{capture?'내 화면':'화면 공유 설정'}</h3>
+      {capture&&<button type="button" className="preview-toggle" role="switch" aria-checked={previewEnabled}
+        aria-controls="self-preview" onClick={()=>setPreviewEnabled(value=>!value)}>
+        미리보기<span className="preview-toggle-track" aria-hidden="true"/>
+      </button>}
+    </div>
+    {capture?<><div className="preview" id="self-preview">
+      {previewEnabled?(panelOpen&&<Preview track={capture.video}/>):<div className="preview-off">
+        <Monitor aria-hidden="true"/><strong>미리보기 꺼짐</strong><span>시청자에게는 계속 송출 중</span>
+      </div>}
+    </div>
+      <p className="preview-note">{previewEnabled?'미리보기 켜짐 · 내 화면에서만 표시':null}</p>
       <SenderStats track={room.localParticipant.getTrackPublication(V)?.videoTrack}/></>:
       <div className="quality-setting"><label htmlFor="fps">목표 화질</label>
         <select disabled={capturing} id="fps" value={fps} onChange={e=>setFps(+e.target.value)}>
@@ -335,7 +345,8 @@ function Lab() {
           {alert}
           {capture&&<div id="share-status" className="share-notice" role="status">
             <MonitorUp/><div><strong>{surface==='browser'?'탭':surface==='window'?'창':'화면'} · {live?(surface==='browser'?'탭 소리만 공유 중':'앱 소리만 공유 중'):'영상만 공유 중'}</strong>
-              {!live&&!mobile&&<span>{surface==='monitor'?'전체 화면을 공유할 때는 소리를 보내지 않아요.':audioNotes[capture.audioStatus]}</span>}
+              {!live&&!mobile&&<span>{surface==='monitor'?'전체 화면을 공유할 때는 소리를 보내지 않아요.':
+                captureAudio?audioNotes[captureAudio.status]:'오디오 연결 중…'}</span>}
             </div>
           </div>}
           <section className="room-viewer" aria-label="시청 화면">
@@ -355,7 +366,6 @@ function Lab() {
           }}/>
       </div>
     </main>
-    {check&&<WindowCheck check={check} cancel={cancelCapture}/>}
     {inviting&&roomInfo&&<Invite room={roomInfo} onClose={()=>setInviting(false)}/>}
   </div>
 }

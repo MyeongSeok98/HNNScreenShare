@@ -56,7 +56,7 @@ async function client(channel) {
     // encoding, SFU delivery and playback run through the live application.
     navigator.mediaDevices.getDisplayMedia=async options=>{
       if(window.holdPicker)await new Promise(done=>window.finishPicker=done)
-      if(options.systemAudio!=='exclude'||options.windowAudio!=='window'||options.audioSelection!=='preferred'){
+      if(options.systemAudio!=='exclude'||options.windowAudio!=='exclude'||options.audioSelection!=='preferred'){
         throw Error('bad capture options')
       }
       if(window.cancelNext){window.cancelNext=false;throw new DOMException('Denied','NotAllowedError')}
@@ -67,8 +67,10 @@ async function client(channel) {
       const stream=canvas.captureStream(30), v=stream.getVideoTracks()[0]
       const settings=v.getSettings.bind(v)
       v.getSettings=()=>({...settings(),displaySurface:window.unsafe?'monitor':window.appTest?'window':'browser'})
-      const ac=new AudioContext(),osc=ac.createOscillator(),out=ac.createMediaStreamDestination()
-      osc.connect(out);osc.start();await ac.resume()
+      const ac=new AudioContext(),osc=ac.createOscillator(),gain=ac.createGain(),out=ac.createMediaStreamDestination()
+      gain.gain.value=window.silentStart?0:1
+      osc.connect(gain).connect(out);osc.start();await ac.resume()
+      window.testGain=gain
       const [a]=out.stream.getAudioTracks()
       Object.defineProperty(a,'label',{value:window.unsafe?'System Audio':window.appTest?'Application Audio':'Tab audio'})
       stream.addTrack(a)
@@ -143,10 +145,38 @@ try{
     await a.locator('[role="alert"]').waitFor()
     assert.equal(await a.locator('#local').count(),0)
   }
+  if(!real)await a.evaluate(()=>{window.silentStart=true})
   await click(a,'#share')
   await a.locator('#local').waitFor()
   const b=await client('msedge')
   await watch(b)
+  if(!real){
+    const originalAudio=await b.locator('.remote-audio').evaluate(audio=>audio.srcObject.getAudioTracks()[0].id)
+    await a.evaluate(()=>{window.testGain.gain.value=1;window.silentStart=false})
+    await frequencies(b)
+    assert.equal(await b.locator('.remote-audio').evaluate(audio=>audio.srcObject.getAudioTracks()[0].id),originalAudio)
+    console.log('the audio track connects in silence and broadcasts later sound on the same track')
+    const preview=a.getByRole('switch',{name:'미리보기',exact:true})
+    const localVideo=await a.locator('#local').elementHandle()
+    assert.equal(await preview.getAttribute('aria-checked'),'true')
+    const before=await b.locator('.remote-video').evaluate(video=>video.currentTime)
+    await preview.press('Space')
+    await a.locator('#local').waitFor({state:'detached'})
+    assert.equal(await preview.getAttribute('aria-checked'),'false')
+    assert.equal(await localVideo.evaluate(video=>video.paused&&video.srcObject===null),true)
+    assert.equal(await a.evaluate(()=>window.testVideo.readyState),'live')
+    await a.getByText('미리보기 꺼짐',{exact:true}).waitFor()
+    await a.getByLabel('영상 송출 통계').getByText('송출 중',{exact:true}).waitFor()
+    await b.waitForFunction(time=>document.querySelector('.remote-video')?.currentTime>time+0.3,before)
+    await preview.click()
+    await a.waitForFunction(()=>{
+      const video=document.querySelector('#local')
+      return video?.srcObject?.getVideoTracks()[0]===window.testVideo && video.currentTime>0.1
+    })
+    assert.equal(await preview.getAttribute('aria-checked'),'true')
+    await localVideo.dispose()
+    console.log('local preview detaches and restarts without interrupting the remote stream')
+  }
   await click(b,'#share');await watch(a)
   if(!real){
     const third=await client('chrome')
@@ -199,21 +229,17 @@ try{
     for(let i=0;i<3;i++){
       await a.evaluate(x=>{window.unsafe=x===1;window.appTest=x===2},i)
       await click(a,'#share')
-      if(i===2){
-        await a.locator('.check').waitFor()
-        assert.equal(await b.locator('[data-watch]').count(),0)
-        await click(a,'.check .primary')
-      }
       await a.locator('#local').waitFor()
-      await watch(b,i!==1)
-      assert.equal(await b.locator('audio').count(),i===1?0:1)
+      assert.equal(await a.getByRole('dialog',{name:'창 소리 분리 확인'}).count(),0)
+      await watch(b,i===0)
+      assert.equal(await b.locator('audio').count(),i===0?1:0)
       await click(a,'#stop')
       await b.locator('[data-watch]').waitFor({state:'detached'})
       await b.locator('.remote-video').waitFor({state:'detached'})
       assert.equal(await b.locator('audio').count(),0)
       await play(a)
     }
-    console.log('cancel, source ended, 3 restarts, monitor audio excluded OK')
+    console.log('cancel, source ended, 3 restarts, monitor and unverified window audio excluded OK')
   }
   await click(b,'#leave')
   await a.locator('.remote-video').waitFor({state:'detached'})

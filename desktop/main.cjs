@@ -38,7 +38,7 @@ function stopCapture(id) {
   active.child.kill()
 }
 
-function startAudio(event) {
+function startAudio(event, requestId) {
   const selected = pending
   if (!fromApp(event) || !selected || selected.frame !== event.senderFrame || Date.now() > selected.expires) return null
   pending = undefined
@@ -46,7 +46,7 @@ function startAudio(event) {
   const child = spawn(audioExe, selected.audio.args, {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   })
-  recording = { id: selected.id, child }
+  recording = { id: selected.id, child, frame: selected.frame, requestId }
 
   return new Promise(resolve => {
     let ready = false
@@ -232,8 +232,11 @@ app.whenReady().then(() => {
   ipcMain.on('capture:discard-selection', event => {
     if (fromApp(event) && pending?.frame === event.senderFrame) pending = undefined
   })
-  ipcMain.on('capture:stop-audio', (event, id) => {
-    if (fromApp(event) && typeof id === 'string') stopCapture(id)
+  ipcMain.on('capture:stop-audio', (event, id, requestId) => {
+    if (!fromApp(event) || !recording || recording.frame !== event.senderFrame) return
+    if (recording.id === id || (typeof requestId === 'string' && recording.requestId === requestId)) {
+      stopCapture(recording.id)
+    }
   })
 
   const initial = process.argv.map(argument => parseInvite(argument, origin)).find(Boolean)

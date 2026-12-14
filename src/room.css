@@ -224,13 +224,33 @@
 .sidebar-footer svg { width: 16px; height: 16px; color: var(--room-accent); }
 
 .self-settings { margin: 4px 5px; border-top: 1px solid var(--room-divider); padding-top: 12px; }
+.self-settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .self-settings h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 650; }
 .self-settings h3 svg { width: 16px; color: var(--room-accent); }
-.self-settings .preview { margin-top: 10px; }
+.self-settings .preview { margin-top: 10px; border: 1px solid var(--room-divider); border-radius: 9px; }
+.preview-toggle { min-height: 36px; gap: 7px; padding: 4px 8px; border-radius: 7px; font-size: 12px; }
+.preview-toggle:hover { border-color: var(--room-selected-border); }
+.preview-toggle-track {
+  display: flex; align-items: center; width: 24px; height: 14px; padding: 2px;
+  border-radius: 999px; background: var(--room-border);
+}
+.preview-toggle-track::after {
+  content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--room-text);
+}
+.preview-toggle[aria-checked="true"] .preview-toggle-track { justify-content: end; background: var(--room-accent); }
+.preview-toggle[aria-checked="true"] .preview-toggle-track::after { background: var(--room-on-primary); }
+.preview-off {
+  display: grid; align-content: center; justify-items: center; gap: 3px;
+  height: 100%; padding: 8px; text-align: center; background: var(--room-header);
+  color: var(--room-muted); font-size: 12px;
+}
+.preview-off svg { width: 24px; height: 24px; margin-bottom: 4px; color: var(--room-accent); }
+.preview-off strong { color: var(--room-text); font-size: 13px; }
+.preview-note { min-height: 18px; margin-top: 7px; font-size: 12px; }
 .quality-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; font-size: 13px; color: var(--room-muted); }
 .quality-setting select { max-width: 66%; min-width: 0; min-height: 36px; font-size: 13px; padding: 5px 8px; }
 
-.room-shell :is(.window-check-dialog, .invite-dialog) {
+.room-shell .invite-dialog {
   width: min(440px, calc(100% - 32px));
   border: 1px solid var(--room-border);
   border-radius: 12px;
@@ -238,9 +258,7 @@
   color: var(--room-text);
   padding: 20px;
 }
-.room-shell :is(.window-check-dialog, .invite-dialog)::backdrop { background: #0c0811d4; }
-.window-check-dialog h2 { margin-bottom: 9px; }
-.window-check-dialog p { line-height: 1.6; }
+.room-shell .invite-dialog::backdrop { background: #0c0811d4; }
 
 @media (max-width: 950px) {
   .layout-tabs button { padding-inline: 8px; gap: 5px; }

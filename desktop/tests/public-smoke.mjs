@@ -79,8 +79,6 @@ let desktop
 try {
   const selected = await browserPage('chrome', false)
   await selected.goto(testOrigin + '/selected')
-  await selected.getByRole('button').click()
-  await selected.waitForFunction(() => window.gain?.gain.value > 0)
   const other = await browserPage('msedge', false)
   await other.goto(testOrigin + '/other')
   await other.getByRole('button').click()
@@ -113,23 +111,49 @@ try {
   await host.locator('#share').click()
   const picker = await pickerOpening
   await picker.getByRole('button', { name: new RegExp(selectedTitle) }).click()
-  await picker.getByRole('button', { name: '다음', exact: true }).click()
-  const approved = host.getByRole('button', { name: '분리 확인 후 공유 시작' })
-  await approved.click()
+  await picker.getByRole('button', { name: '공유 시작', exact: true }).click()
   await host.getByText('창 · 앱 소리만 공유 중', { exact: true }).waitFor()
+  assert.equal(await host.getByRole('dialog', { name: '창 소리 분리 확인' }).count(), 0)
 
   await viewer.getByRole('button', { name: `${clientName} 시청하기`, exact: true }).click()
   await viewer.waitForFunction(() => document.querySelector('video.remote-video')?.currentTime > 0.2 &&
     document.querySelector('.remote-audio')?.srcObject?.getAudioTracks()?.length === 1)
+  const silence = await measure(viewer)
+  assert.ok(silence.selected < -75 && silence.other < -75, JSON.stringify(silence))
+  const trackId = await viewer.locator('.remote-audio').evaluate(audio => audio.srcObject.getAudioTracks()[0].id)
+  await selected.getByRole('button').click()
   const playing = await measure(viewer)
   assert.ok(playing.selected > -65 && playing.other < playing.selected - 24, JSON.stringify(playing))
+  assert.equal(await viewer.locator('.remote-audio').evaluate(audio => audio.srcObject.getAudioTracks()[0].id), trackId)
   await selected.getByRole('button').click()
   await new Promise(resolve => setTimeout(resolve, 500))
   const muted = await measure(viewer)
   assert.ok(muted.selected < -75 && muted.other < -75, JSON.stringify(muted))
   await host.locator('#stop').click()
   await viewer.locator('.remote-video').waitFor({ state: 'detached' })
-  console.log(`PASS: ${clientName} → web viewer, selected and unrelated sounds:`, { playing, muted })
+  console.log(`PASS: ${clientName} → web viewer, silent start and isolated playback:`, { silence, playing, muted })
+
+  await host.evaluate(() => {
+    window.originalAudioContext = AudioContext
+    window.AudioContext = class { constructor() { throw Error('test audio initialization failure') } }
+  })
+  const fallbackPickerOpening = desktop.waitForEvent('window')
+  await host.locator('#share').click()
+  const fallbackPicker = await Promise.race([
+    fallbackPickerOpening,
+    host.getByRole('alert').waitFor({ timeout: 5000 }).then(async () => {
+      throw Error(await host.getByRole('alert').innerText())
+    }).catch(error => {
+      if (error.name !== 'TimeoutError') throw error
+      return fallbackPickerOpening
+    }),
+  ])
+  await fallbackPicker.getByRole('button', { name: new RegExp(selectedTitle) }).click()
+  await fallbackPicker.getByRole('button', { name: '공유 시작', exact: true }).click()
+  await host.getByText('창 · 영상만 공유 중', { exact: true }).waitFor()
+  await host.locator('#stop').click()
+  await host.evaluate(() => { window.AudioContext = window.originalAudioContext })
+  console.log(`PASS: ${clientName} keeps sharing video when Web Audio setup fails`)
 
   await viewer.evaluate(() => {
     navigator.mediaDevices.getDisplayMedia = async () => {

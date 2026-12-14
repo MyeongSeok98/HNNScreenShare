@@ -105,9 +105,13 @@
 .tile-quality output { font-size: 12px; color: var(--room-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile-quality select { min-height: 44px; padding: 0 7px; border-radius: 8px; color: var(--room-muted); }
 
-.sender-stats { margin-top: 8px; font-variant-numeric: tabular-nums; }
+.sender-stats {
+  display: grid; gap: 3px; margin-top: 8px; padding: 7px 9px;
+  border: 1px solid var(--room-divider); border-radius: 8px; font-variant-numeric: tabular-nums;
+}
 .sender-stats small { min-height: 18px; justify-content: space-between; font-size: 12px; }
 .sender-stats strong { color: var(--room-text); font-size: inherit; }
+.sender-stats-live { display: inline-flex; align-items: center; gap: 6px; color: var(--room-live); white-space: nowrap; }
 .multiview #stats {
   border: 1px solid var(--room-border);
   border-radius: 12px;

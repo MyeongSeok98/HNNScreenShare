@@ -16,22 +16,22 @@ test('only browser-confirmed app or tab audio matches its surface',()=>{
   assert.equal(audioAllowed('window','Tab audio'),false)
   assert.equal(audioAllowed('browser','Application Audio'),false)
   assert.equal(captureOptions(30).systemAudio,'exclude')
-  assert.equal(captureOptions(60).windowAudio,'window')
+  assert.equal(captureOptions(60).windowAudio,'exclude')
 })
 test('music and game sounds are not passed through speech noise suppression',()=>{
   assert.deepEqual(captureOptions(30).audio,{echoCancellation:false,noiseSuppression:false,autoGainControl:false})
 })
-test('prefers starting with app audio enabled and excludes system audio',()=>{
+test('prefers tab audio and excludes browser window and system audio',()=>{
   for(const fps of [30,60]){
     const options=captureOptions(fps)
     assert.equal(options.audioSelection,'preferred')
-    assert.equal(options.windowAudio,'window')
+    assert.equal(options.windowAudio,'exclude')
     assert.equal(options.systemAudio,'exclude')
   }
 })
-function source(label='Application Audio'){
+function source(label='Application Audio',surface='window'){
   const make=(kind:string,label:string)=>Object.assign(new EventTarget(),{
-    kind,label,readyState:'live',stop(){this.readyState='ended'},getSettings:()=>({displaySurface:'window'})
+    kind,label,readyState:'live',muted:true,stop(){this.readyState='ended'},getSettings:()=>({displaySurface:surface})
   })
   const video=make('video','test'), audio=make('audio',label)
   const stream={getVideoTracks:()=>[video],getAudioTracks:()=>[audio],getTracks:()=>[audio,video]}
@@ -44,33 +44,39 @@ test('unsafe audio stops before any publish, source end cleans up exactly once',
     assert.equal(audio.readyState,'ended')
     events.push(track.kind)
   },async track=>{events.push('off:'+track.kind)},()=>{events.push('ended')})
-  assert.equal(session.audioStatus,'system-audio')
+  assert.equal((await session.audio).status,'system-audio')
   video.dispatchEvent(new Event('ended'))
   await session.stop()
   assert.deepEqual(events,['video','off:video','ended'])
   assert.equal(video.readyState,'ended')
 })
-test('partial failure rolls back video and stops all capture',async()=>{
-  const {stream,video,audio}=source()
+test('audio publish failure keeps the video broadcasting',async()=>{
+  const {stream,video,audio}=source('Tab audio','browser')
   const removed:string[]=[]
-  await assert.rejects(publishCapture(stream,async track=>{
+  const session=await publishCapture(stream,async track=>{
     if(track.kind==='audio')throw Error('offline')
-  },async track=>{removed.push(track.kind)},()=>{},undefined,async()=>true),/offline/)
-  assert.ok(removed.includes('video'))
-  assert.equal(video.readyState,'ended')
+  },async track=>{removed.push(track.kind)},()=>{})
+  assert.equal((await session.audio).status,'unavailable')
+  assert.deepEqual(removed,[])
+  assert.equal(video.readyState,'live')
   assert.equal(audio.readyState,'ended')
+  await session.stop()
+  assert.deepEqual(removed,['video'])
 })
-test('no transmission before local window check and no audio when it fails',async()=>{
+test('unverified browser window audio is dropped without delaying video',async()=>{
   const {stream,audio}=source()
   const events:string[]=[]
-  const s=await publishCapture(stream,async t=>{events.push(t.kind)},async()=>{},()=>{},undefined,async t=>{
-    assert.equal(t.label,'Application Audio')
-    assert.deepEqual(events,[])
-    return false
-  })
+  const s=await publishCapture(stream,async t=>{events.push(t.kind)},async()=>{},()=>{})
   assert.equal(audio.readyState,'ended')
-  assert.equal(s.audioStatus,'unverified')
+  assert.equal((await s.audio).status,'unknown-source')
   assert.deepEqual(events,['video'])
+  await s.stop()
+})
+
+test('the installed desktop bridge can still provide its window audio on the stream',async()=>{
+  const {stream,audio}=source()
+  const s=await publishCapture(stream,async()=>{},async()=>{},()=>{},undefined,{legacyDesktop:true})
+  assert.equal((await s.audio).track,audio)
   await s.stop()
 })
 test('video-only sharing distinguishes a missing browser audio track',async()=>{
@@ -78,8 +84,50 @@ test('video-only sharing distinguishes a missing browser audio track',async()=>{
   stream.getAudioTracks=()=>[]
   stream.getTracks=()=>[video as unknown as MediaStreamTrack]
   const result=await publishCapture(stream,async()=>{},async()=>{},()=>{})
-  assert.equal(result.audioStatus,'no-track')
+  assert.equal((await result.audio).status,'no-track')
   await result.stop()
+})
+
+test('a silent tab track is published without waiting for sound',async()=>{
+  const {stream,audio}=source('Tab audio','browser')
+  const events:string[]=[]
+  const s=await publishCapture(stream,async t=>{events.push(t.kind)},async()=>{},()=>{})
+  assert.equal((await s.audio).track,audio)
+  assert.deepEqual(events,['video','audio'])
+  await s.stop()
+})
+
+test('video starts before native audio is ready and a late track is stopped on cancellation',async()=>{
+  const {stream:sourceStream,video,audio}=source()
+  const stream={ ...sourceStream, getTracks:()=>[video], getAudioTracks:()=>[] } as unknown as MediaStream
+  const deferred=Promise.withResolvers<MediaStreamTrack | undefined>()
+  const events:string[]=[]
+  const s=await publishCapture(stream,async t=>{events.push(t.kind)},async t=>{events.push('off:'+t.kind)},
+    ()=>{},undefined,{desktopAudio:deferred.promise})
+  assert.deepEqual(events,['video'])
+  await s.stop()
+  assert.equal(audio.readyState,'live')
+  deferred.resolve(audio as unknown as MediaStreamTrack)
+  assert.equal((await s.audio).status,'ended')
+  assert.equal(audio.readyState,'ended')
+  assert.deepEqual(events,['video','off:video'])
+})
+
+test('a prepared silent native track joins the existing broadcast after video',async()=>{
+  const {stream:sourceStream,video,audio}=source()
+  const stream={ ...sourceStream, getTracks:()=>[video], getAudioTracks:()=>[] } as unknown as MediaStream
+  const deferred=Promise.withResolvers<MediaStreamTrack | undefined>()
+  const events:string[]=[]
+  const s=await publishCapture(stream,async t=>{events.push(t.kind)},async t=>{events.push('off:'+t.kind)},
+    ()=>{},undefined,{desktopAudio:deferred.promise})
+  assert.deepEqual(events,['video'])
+  deferred.resolve(audio as unknown as MediaStreamTrack)
+  assert.equal((await s.audio).track,audio)
+  assert.equal(audio.muted,true)
+  assert.deepEqual(events,['video','audio'])
+  await s.stop()
+  assert.equal(audio.readyState,'ended')
+  assert.deepEqual(events,['video','audio','off:video','off:audio'])
 })
 test('window closes during video publish without orphaned track or later audio',async()=>{
   const {stream,video,audio}=source()

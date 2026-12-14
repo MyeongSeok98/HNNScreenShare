@@ -55,7 +55,7 @@ export function SenderStats({track}:{track?:MeasurableTrack}) {
     ?value.width+' × '+value.height+(value.fps===undefined?'':' · '+value.fps+' fps')
     :value?.bitrate===undefined?'측정 중':'전송 대기'
   return <div className="sender-stats" aria-label="영상 송출 통계">
-    <small>{detail}</small>
+    <small><span className="sender-stats-live"><i className="live-dot" aria-hidden="true"/>송출 중</span>{detail}</small>
     {value?.bitrate!==undefined&&<small>
       <strong>{(value.bitrate/1e6).toFixed(2)} Mbps</strong><span>영상 {value.activeLayers}개 계층</span>
     </small>}

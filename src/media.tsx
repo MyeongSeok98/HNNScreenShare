@@ -10,7 +10,10 @@ export function Preview({ track }: { track: MediaStreamTrack }) {
   useEffect(() => {
     const v = ref.current!
     v.srcObject = new MediaStream([track])
-    return () => { v.srcObject = null }
+    return () => {
+      v.pause()
+      v.srcObject = null
+    }
   }, [track])
   return <video id="local" ref={ref} muted autoPlay playsInline />
 }
