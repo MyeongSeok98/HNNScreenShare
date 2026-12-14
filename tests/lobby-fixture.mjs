@@ -2,7 +2,8 @@ export const testRoomPassword = 'test-room-password'
 
 export async function seedLobbyProfile(page,name) {
   await page.addInitScript(nickname=>{
-    localStorage.setItem('hnnshare-lobby-profile',JSON.stringify({name:nickname,photo:''}))
+    const key='hnnshare-lobby-profile'
+    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({name:nickname,photo:''}))
   },name)
 }
 

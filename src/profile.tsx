@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState, type PointerEvent, type FormEvent } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pencil, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Pencil, X } from 'lucide-react'
 import defaultAvatar from '../mockups/lobby-default-profile.png'
+import alternateAvatar from './assets/profile-default-2.webp'
 
 const profileKey='hnnshare-lobby-profile'
 const raster=/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+=*$/i
+const alternatePreset='preset:2'
+const presets=[
+  {photo:'',src:defaultAvatar,label:'기본 사진 1'},
+  {photo:alternatePreset,src:alternateAvatar,label:'기본 사진 2'},
+] as const
 export const avatarAttribute='hnnshare.avatar'
 const maxAvatarLength=56_000
 export type Profile = { name:string, photo:string }
@@ -12,7 +18,8 @@ export function readProfile():Profile {
   try {
     const saved=JSON.parse(localStorage.getItem(profileKey)??'null')
     if(typeof saved?.name==='string'&&saved.name.trim()&&saved.name.length<=24){
-      return {name:saved.name,photo:typeof saved.photo==='string'&&raster.test(saved.photo)?saved.photo:''}
+      const photo=typeof saved.photo==='string'&&(saved.photo===alternatePreset||raster.test(saved.photo))?saved.photo:''
+      return {name:saved.name,photo}
     }
   } catch { /* Local profiles also work for the current visit without storage. */ }
   return {name:'게스트 '+Math.floor(1000+Math.random()*9000),photo:''}
@@ -23,13 +30,14 @@ export function writeProfile(profile:Profile) {
 }
 
 export function remoteAvatar(value:string|undefined) {
-  return value&&value.length<=maxAvatarLength&&raster.test(value)?value:undefined
+  return value&&value.length<=maxAvatarLength&&(value===alternatePreset||raster.test(value))?value:undefined
 }
 
 export function ProfilePicture({photo}:{photo?:string}) {
   const [failed,setFailed]=useState('')
-  const custom=photo&&photo!==failed
-  return <img className={custom?undefined:'default-avatar'} src={custom?photo:defaultAvatar} alt=""
+  const source=photo&&photo!==failed?photo:''
+  const preset=presets.find(choice=>choice.photo===source)
+  return <img className={preset?'default-avatar':undefined} src={preset?.src??source} alt=""
     onError={()=>{if(photo)setFailed(photo)}}/>
 }
 
@@ -174,6 +182,7 @@ export function ProfileControl({profile,save}:{profile:Profile,save:(profile:Pro
   const nickname=useRef<HTMLInputElement>(null)
   const request=useRef(0)
   const [photo,setPhoto]=useState('')
+  const [presetsOpen,setPresetsOpen]=useState(false)
   const [image,setImage]=useState<HTMLImageElement>()
   const [reading,setReading]=useState(false)
   const [photoError,setPhotoError]=useState('')
@@ -182,6 +191,7 @@ export function ProfileControl({profile,save}:{profile:Profile,save:(profile:Pro
 
   function edit() {
     setPhoto(profile.photo);setPhotoError('');setNameError('');setSaveError('')
+    setPresetsOpen(false)
     if(nickname.current)nickname.current.value=profile.name
     dialog.current?.showModal()
   }
@@ -233,7 +243,10 @@ export function ProfileControl({profile,save}:{profile:Profile,save:(profile:Pro
           <div>
             <div className="photo-actions" role="group" aria-label="프로필 사진">
               <button className="button secondary" type="button" onClick={()=>file.current?.click()}>사진 변경</button>
-              {photo&&<button className="button secondary" type="button" onClick={()=>setPhoto('')}>기본 이미지</button>}
+              <button className="button secondary preset-toggle" type="button" disabled={reading}
+                aria-expanded={presetsOpen} aria-controls="profile-presets" onClick={()=>setPresetsOpen(open=>!open)}>
+                기본 프로필로 설정<ChevronDown className="icon" aria-hidden="true"/>
+              </button>
             </div>
             <input ref={file} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{
               const selected=event.target.files?.[0]
@@ -244,6 +257,18 @@ export function ProfileControl({profile,save}:{profile:Profile,save:(profile:Pro
             {photoError&&<p className="form-error" role="alert">{photoError}</p>}
           </div>
         </div>
+        <fieldset className="profile-presets" id="profile-presets" hidden={!presetsOpen} disabled={reading}>
+          <legend>기본 프로필 사진 선택</legend>
+          <div className="profile-preset-options">
+            {presets.map(preset=><label className="profile-preset" key={preset.photo}>
+              <input type="radio" name="profile-preset" value={preset.photo} checked={photo===preset.photo}
+                onChange={()=>{setPhoto(preset.photo);setPhotoError('')}}/>
+              <span className="avatar"><ProfilePicture photo={preset.photo}/></span>
+              <span>{preset.label}</span>
+              <Check className="preset-check" aria-hidden="true"/>
+            </label>)}
+          </div>
+        </fieldset>
         <label className="form-label" htmlFor="profile-nickname">닉네임</label>
         <input className="text-input" id="profile-nickname" ref={nickname} maxLength={24} autoComplete="nickname"
           aria-invalid={!!nameError} aria-describedby={nameError?'nickname-error':undefined} required onChange={()=>setNameError('')}/>
